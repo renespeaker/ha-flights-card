@@ -86,7 +86,7 @@ cards:
 | `sources` | Liste von Sensoren mit Flugzeugen (FR24, ADS-B) | – (Pflicht) |
 | `radius_km` | Radius des Radars und der Liste | `15` |
 | `radar_fit` | `width`: Radar über die ganze Breite (oben/unten angeschnitten, Flugzeuge dahinter als Pfeil am Rand); `circle`: ganzer Kreis | `width` |
-| `markers` | `arrows`: schlichte Marker (Pfeilspitze = Jet, Dreieck = Propeller, Punkt = Kleinflieger/Segler, X = Hubschrauber (Rotor), Spitze zeigt den Kurs); `triangles`: wie `arrows`, Jets als einfache Dreiecke; `silhouettes`: Flugzeug-Umrisse | `arrows` |
+| `markers` | `arrows`: schlichte Marker (Pfeilspitze = Jet, Dreieck = Propeller, Punkt = Kleinflieger/Segler, Rotorkreis mit Heck = Hubschrauber, Spitze zeigt den Kurs); `triangles`: wie `arrows`, Jets als einfache Dreiecke; `silhouettes`: Flugzeug-Umrisse | `arrows` |
 | `hide` | Gruppen, die beim ersten Start ausgeblendet sind: `line`, `cargo`, `drone`, `private`, `police`, `rescue`, `military` (danach merkt sich die Karte die Chips) | – |
 | `approach` | „Kommt auf uns zu“: `minutes` (5), `distance_km` (2), `altitude_m` (3000) | – |
 | `latitude`, `longitude` | Mitte des Radars | Standort aus Home Assistant |
