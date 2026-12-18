@@ -841,7 +841,7 @@ const clock = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMin
 const fmtNum = de;
 
 
-const VERSION = '0.3.3';
+const VERSION = '0.3.4';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
@@ -1507,11 +1507,6 @@ class HaFlightsCard extends HTMLElement {
       const pad = !rws.length;
       take(pad ? { x: x - 7, y: y - 7, w: 14, h: 14 } : { x: x - 14, y: y - 14, w: 28 + (rws.length > 1 ? 6 : 0), h: 28 });
       const n = parked.get(f.name);
-      // Landeplätze ohne Bahn (Heliports) nur mit Namen, wenn angetippt oder jemand dort steht
-      if (pad && !n && this._selField !== f.name) {
-        afOut += `<g class="af pad" data-field="${esc(f.name)}"><circle class="hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14"/>${lines}</g>`;
-        continue;
-      }
       const name = n ? `${f.name} · ${n} am Boden` : f.name;
       const w = textW(name, 6.6);
       const spots = [
