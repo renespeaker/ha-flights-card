@@ -67,7 +67,10 @@ function normalize(raw, source = '') {
   const ground = p.alt_baro === 'ground' || Number(p.on_ground) === 1 || p.on_ground === true;
   const hex = str(p.aircraft_icao_24bit || p.hex || p.icao24).toLowerCase().replace(/^~/, '');
   const reg = str(p.aircraft_registration || p.r || p.registration).toUpperCase();
-  const callsign = str(p.callsign || p.flight).toUpperCase();
+  let callsign = str(p.callsign || p.flight).toUpperCase();
+  // Von Flightradar24 verdeckte Flüge: trotzdem zeigen, nur ohne Namen.
+  const hidden = /^(BLOCKED|N\/A)$/.test(callsign);
+  if (hidden) callsign = '';
   const number = str(p.flight_number);
   const vs = num(p.vertical_speed ?? p.baro_rate ?? p.geom_rate);
   const f = {
@@ -78,7 +81,8 @@ function normalize(raw, source = '') {
     reg,
     callsign,
     number,
-    label: number || (reg && callsign.replace(/-/g, '') === reg.replace(/-/g, '') ? reg : callsign) || reg || hex.toUpperCase() || '?',
+    hidden,
+    label: hidden && !number && !reg ? 'verdeckt' : number || (reg && callsign.replace(/-/g, '') === reg.replace(/-/g, '') ? reg : callsign) || reg || hex.toUpperCase() || '?',
     model: str(p.aircraft_model || p.desc),
     code: str(p.aircraft_code || p.t).toUpperCase(),
     category: str(p.aircraft_category || p.category),
@@ -211,6 +215,19 @@ const SPECIAL_CODES = {
     'RRF', 'RFF', 'CCC', 'DAR', // aus Renés Liste, Betreiber nicht sicher zugeordnet
   ],
 };
+// ICAO-Adressbereiche (hex) von Militärmaschinen: so werden auch Flüge mit taktischem Rufzeichen oder ohne Namen erkannt.
+const MILITARY_HEX = [
+  [0xae0000, 0xafffff], // USA
+  [0x3ea000, 0x3ebfff], // Deutschland
+  [0x3f4000, 0x3fbfff], // Deutschland
+  [0x43c000, 0x43cfff], // Großbritannien
+  [0x3aa000, 0x3affff], // Frankreich
+  [0x3b7000, 0x3bffff], // Frankreich
+];
+function militaryHex(hex) {
+  const n = parseInt(hex, 16);
+  return Number.isFinite(n) && hex.length === 6 && MILITARY_HEX.some(([a, b]) => n >= a && n <= b);
+}
 const KIND_TEXT = { police: 'Polizei', rescue: 'Rettung', military: 'Militär', other: 'Sonderflug' };
 
 /** Codes vereinigen: eingebaut plus eigene (special_codes: { military: [...], police: [...], rescue: [...], other: [...] }). */
@@ -235,6 +252,7 @@ function special(f, codes = DEFAULT_CODES) {
   for (const kind of ['rescue', 'police', 'military', 'other']) {
     if (codes[kind] && hit(codes[kind])) return { kind, text: KIND_TEXT[kind] };
   }
+  if (f.hex && militaryHex(f.hex)) return { kind: 'military', text: KIND_TEXT.military };
   const name = f.airline;
   if (/rettung|ambulan|rescue|christoph|rega\b/i.test(name)) return { kind: 'rescue', text: KIND_TEXT.rescue };
   if (/polizei|police/i.test(name)) return { kind: 'police', text: KIND_TEXT.police };

@@ -213,3 +213,14 @@ test('Ultraleichte aus Renés Liste und Stammgäste', async () => {
   assert.equal(isRegular('D-EXYZ', s), null);
   assert.equal(isRegular('D-EXYZ', s, { 'D-EXYZ': 'Vereinsflieger' }), 'Vereinsflieger');
 });
+
+test('Verdeckte Flüge und taktische Rufzeichen werden trotzdem gezeigt', () => {
+  const b = normalize({ lat: 1, lon: 1, callsign: 'BLOCKED', aircraft_code: 'EC35' });
+  assert.equal(b.label, 'verdeckt');
+  assert.equal(b.hidden, true);
+  assert.equal(silhouette(b), 'heli');
+  const t = normalize({ lat: 1, lon: 1, hex: '3f8a21', flight: 'TIGER11', t: 'EUFI' });
+  assert.equal(t.label, 'TIGER11');
+  assert.equal(special(t).kind, 'military');
+  assert.equal(special(normalize({ lat: 1, lon: 1, hex: '3c6dc8', flight: 'TIGER11' })), null);
+});
