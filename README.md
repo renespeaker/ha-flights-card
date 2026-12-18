@@ -12,7 +12,7 @@ Die Karte hat dasselbe Aussehen wie die anderen Wall-Panel-Karten (`ha-cam-card`
 
 ## Was die Karte zeigt
 
-- **Kopfzeile:** „5 Flugzeuge in der Nähe“ mit dem nächsten Flugzeug darunter. Kommt eins tief und nah vorbei, steht dort „Tief über uns: …“. Sonderflüge (Rettung, Polizei, Militär) und Notfall-Squawks (7500, 7600, 7700) gehen vor. Rechts die Tageswerte des Flughafens und die **Betriebsrichtung**: aus dem Verkehr nahe der Bahn erkannt, sonst aus dem Wind abgeleitet („Landungen aus Südosten“).
+- **Kopfzeile:** „5 Flugzeuge in der Nähe“ mit dem nächsten Flugzeug darunter. Kommt eins tief und nah vorbei, steht dort „Tief über uns: …“. Sonderflüge (Rettung, Polizei, Militär, erkannt an der ICAO-Kennung des Betreibers wie GAF, BPO oder CHX) und Notfall-Squawks (7500, 7600, 7700) gehen vor. Rechts die Tageswerte des Flughafens und die **Betriebsrichtung**: aus dem Verkehr nahe der Bahn erkannt, sonst aus dem Wind abgeleitet („Landungen aus Südosten“).
 - **Live-Radar** mit einstellbarem Radius, Ringen, Flugplätzen samt Bahnen und Flugspuren. Jedes Flugzeug erscheint als Silhouette seiner Art (Jet, Turboprop, Kleinflugzeug, Segelflugzeug, Hubschrauber) und zeigt in Flugrichtung.
 - **Am nächsten:** Foto, Airline, Typ, Kennzeichen, Route mit Fortschritt, Höhe, Tempo, Steigrate. Ein Flugzeug im Radar oder in der Liste antippen, um es hier zu zeigen.
 - **Flugplatz beobachten:** Für einen Flugplatz mit `watch: true` (z. B. einen Sportflugplatz in der Nähe) zeigt die Karte, wer gerade in der Platzrunde ist, und führt ein Logbuch mit Starts und Landungen des Tages.
@@ -87,7 +87,7 @@ cards:
 | `airfields` | Flugplätze: `name`, `icao`, `iata`, `latitude`, `longitude`, `runways`, `watch`, `radius_km` (Platzrunde, Standard 4), `ceiling_m` (Höhe der Platzrunde, Standard 900) | – |
 | `airport` | Flughafen für Tafel und Tageswerte, siehe Beispiel | – |
 | `low` | Wann „Tief über uns“ gilt: `distance_km` (2), `altitude_m` (900) | – |
-| `military_callsigns` | Weitere Rufzeichen-Anfänge militärischer Flüge, z. B. `[GAF, NATO]` | eingebaute Liste |
+| `special_codes` | Eigene Kennungen besonderer Betreiber, z. B. `{ military: [ABC], police: [XYZ], rescue: [], other: [] }`. Drei Buchstaben = ICAO-Code vorne im Rufzeichen, längere Einträge = Rufzeichen-Wort | eingebaute Liste in `src/logic.js` |
 | `photos` | Flugzeugfotos von Flightradar24 zeigen | `true` |
 | `theme` | `light`, `dark` oder `auto` | `light` |
 | `height` | Höhe der Karte | ganze Ansicht |

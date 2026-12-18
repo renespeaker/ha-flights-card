@@ -8,6 +8,7 @@ import {
   merge,
   silhouette,
   special,
+  specialCodes,
   enrich,
   overview,
   airfields,
@@ -99,13 +100,19 @@ test('Silhouetten', () => {
 });
 
 test('Sonderflüge', () => {
-  const sp = (o, mil) => special(normalize({ lat: 1, lon: 1, ...o }), mil);
+  const sp = (o, codes) => special(normalize({ lat: 1, lon: 1, ...o }), codes);
   assert.equal(sp({ callsign: 'CHX3' }).kind, 'rescue');
+  assert.equal(sp({ callsign: 'CHRISTOPH3' }).kind, 'rescue');
   assert.equal(sp({ callsign: 'GAF681' }).kind, 'military');
-  assert.equal(sp({ callsign: 'XYZ1' }, ['XYZ']).kind, 'military');
+  assert.equal(sp({ callsign: 'XYZ1' }, specialCodes({ military: ['XYZ'] })).kind, 'military');
+  assert.equal(sp({ callsign: 'BPO12' }).kind, 'police');
+  assert.equal(sp({ callsign: 'HUMMEL1' }).kind, 'police');
+  assert.equal(sp({ callsign: 'X1', airline_icao: 'PHH' }).kind, 'police');
   assert.equal(sp({ airline: 'Bundespolizei' }).kind, 'police');
   assert.equal(sp({ squawk: '7700', callsign: 'DLH1' }).kind, 'emergency');
   assert.equal(sp({ callsign: 'DLH400' }), null);
+  assert.equal(sp({ callsign: 'SAMBA1' }), null); // nur Wort-Kennungen mit Ziffer danach bei 3 Buchstaben
+  assert.equal(sp({ callsign: 'GAFX' }), null);
 });
 
 test('Kopfzeile: normal, tief über uns, Notfall, leer', () => {

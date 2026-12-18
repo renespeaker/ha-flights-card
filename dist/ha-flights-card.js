@@ -83,6 +83,7 @@ function normalize(raw, source = '') {
     code: str(p.aircraft_code || p.t).toUpperCase(),
     category: str(p.aircraft_category || p.category),
     airline: str(p.airline_short || p.airline || p.ownOp),
+    op: str(p.airline_icao).toUpperCase(),
     lat,
     lon,
     altM: altFt === null ? null : Math.max(0, Math.round(altFt * FT)),
@@ -159,23 +160,68 @@ function silhouette(f) {
   return 'jet';
 }
 
-// Bekannte Rufzeichen-Anfänge militärischer Flüge (ICAO-Kennungen der Betreiber). Eigene Liste per military_callsigns.
-const MILITARY_CALLSIGNS = ['GAF', 'GAM', 'GNY', 'RCH', 'RRR', 'CFC', 'BAF', 'NAF', 'FAF', 'CTM', 'IAM', 'HKY', 'PLF', 'NATO', 'MMF', 'ASCOT', 'DUKE', 'SUI', 'AME', 'CEF', 'LAGR', 'SPAR', 'SAM', 'VALOR', 'FORTE', 'HOMER', 'JAKE', 'DAF'];
-const RESCUE = /^(CHX|CHRISTOPH|ITH|DRF|ADAC|NOR\d|AMB|HELIX|RESQ|RSQ|LIFE)/;
-const POLICE = /^(PIRAT|HUMMEL|BPO|EDELWEISS|POL|POLICE|LIBELLE|ADLER|BUSSARD|SPERBER|IBIS|PHOENIX\d)/;
+// Kennungen besonderer Betreiber: dreistelliger ICAO-Code (vorne im Rufzeichen, bei FR24 auch als airline_icao)
+// oder ein Rufzeichen-Wort. Grundstock: Renés Sammlung, ergänzt um bekannte ICAO-Codes. Eigene Codes per special_codes.
+const SPECIAL_CODES = {
+  police: [
+    'BPO', // Bundespolizei-Fliegergruppe (PIROL)
+    'PBW', // Polizei Baden-Württemberg (BUSSARD)
+    'EDL', // Polizei Bayern (EDELWEISS)
+    'PBB', // Polizei Brandenburg (ADEBAR)
+    'PHH', // Polizei Hessen (IBIS)
+    'PMV', // Polizei Mecklenburg-Vorpommern (MERLIN)
+    'PPH', // Polizei Niedersachsen (PHOENIX)
+    'SRP', // Polizei Rheinland-Pfalz (SPERBER)
+    'PHS', // Polizei Sachsen (PASSAT)
+    'PIK', // Polizei Sachsen-Anhalt (IKARUS)
+    'HBT', // Polizei Thüringen (HABICHT)
+    'LIB', // Polizei Hamburg (LIBELLE)
+    'NRW', // Polizei Nordrhein-Westfalen (HUMMEL)
+    'PIROL', 'BUSSARD', 'EDELWEISS', 'ADEBAR', 'IBIS', 'MERLIN', 'PHOENIX', 'SPERBER', 'PASSAT', 'IKARUS', 'HABICHT', 'LIBELLE', 'HUMMEL',
+  ],
+  rescue: [
+    'CHX', // Luftrettung (CHRISTOPH)
+    'AMB', // Ambulanzflüge, z. B. DRF Luftrettung
+    'CHRISTOPH',
+  ],
+  military: [
+    'GAF', 'GAM', 'GNY', 'DCN', 'PCT', 'OCC', // Luftwaffe/Flugbereitschaft, Heer, Marine, Bundeswehr
+    'NAG', 'NATO', 'MMF', // NATO AWACS, Multinational MRTT Fleet
+    'RCH', 'AIO', 'PAT', 'CNV', 'SPAR', 'SAM', 'VALOR', 'FORTE', 'HOMER', 'JAKE', 'DUKE', // USA
+    'RRR', 'RFR', 'ASCOT', // Royal Air Force
+    'CFC', 'ASY', // Kanada, Australien
+    'BAF', 'NAF', 'FAF', 'CTM', 'FNY', 'IAM', 'AME', 'SUI', 'CEF', 'PLF', 'PNY', 'HUF', 'ROF', 'HAF', 'HVK', 'DAF', 'SVF', 'FNF', 'NOW', 'LAF', 'IAF', 'HKY',
+    'RRF', 'RFF', 'CCC', 'DAR', // aus Renés Liste, Betreiber nicht sicher zugeordnet
+  ],
+};
+const KIND_TEXT = { police: 'Polizei', rescue: 'Rettung', military: 'Militär', other: 'Sonderflug' };
 
-/** Besonderer Flug? Gibt { kind, text } zurück: emergency, rescue, police, military – oder null. */
-function special(f, militaryCallsigns = MILITARY_CALLSIGNS) {
+/** Codes vereinigen: eingebaut plus eigene (special_codes: { military: [...], police: [...], rescue: [...], other: [...] }). */
+function specialCodes(extra = {}) {
+  const out = {};
+  for (const k of ['police', 'rescue', 'military', 'other']) {
+    out[k] = [...new Set([...(SPECIAL_CODES[k] || []), ...((extra && extra[k]) || [])].map((s) => String(s).toUpperCase().replace(/\s/g, '')).filter(Boolean))];
+  }
+  return out;
+}
+const DEFAULT_CODES = specialCodes();
+
+/** Besonderer Flug? Gibt { kind, text } zurück: emergency, rescue, police, military, other – oder null. */
+function special(f, codes = DEFAULT_CODES) {
   const sq = f.squawk;
   if (sq === '7700') return { kind: 'emergency', text: 'Notfall' };
   if (sq === '7600') return { kind: 'emergency', text: 'Funkausfall' };
   if (sq === '7500') return { kind: 'emergency', text: 'Entführung' };
   const cs = f.callsign.replace(/\s/g, '');
-  const op = f.airline;
-  if (RESCUE.test(cs) || /rettung|ambulan|rescue|drf |adac|christoph|air zermatt|rega/i.test(op)) return { kind: 'rescue', text: 'Rettung' };
-  if (POLICE.test(cs) || /polizei|police|bundespolizei/i.test(op)) return { kind: 'police', text: 'Polizei' };
-  const mil = (militaryCallsigns || []).map((s) => String(s).toUpperCase().replace(/\s/g, '')).filter(Boolean);
-  if (mil.some((p) => cs.startsWith(p)) || /air force|luftwaffe|army|navy|military|bundeswehr|nato|marine/i.test(op)) return { kind: 'military', text: 'Militär' };
+  const op = (f.op || (/^[A-Z]{3}\d/.test(cs) ? cs.slice(0, 3) : '')).toUpperCase();
+  const hit = (list) => list.some((c) => (c.length === 3 ? op === c || (cs.length > 3 && cs.startsWith(c) && /\d/.test(cs[3])) : cs.startsWith(c)));
+  for (const kind of ['rescue', 'police', 'military', 'other']) {
+    if (codes[kind] && hit(codes[kind])) return { kind, text: KIND_TEXT[kind] };
+  }
+  const name = f.airline;
+  if (/rettung|ambulan|rescue|christoph|rega\b/i.test(name)) return { kind: 'rescue', text: KIND_TEXT.rescue };
+  if (/polizei|police/i.test(name)) return { kind: 'police', text: KIND_TEXT.police };
+  if (/air force|luftwaffe|army|navy|military|bundeswehr|nato|marine/i.test(name)) return { kind: 'military', text: KIND_TEXT.military };
   return null;
 }
 
@@ -187,7 +233,7 @@ function enrich(flights, home, opt = {}) {
     .map((f) => {
       const d = distKm(home, f);
       const o = offsetKm(home, f);
-      return { ...f, km: Math.round(d * 10) / 10, x: o.x, y: o.y, shape: silhouette(f), special: special(f, opt.military) };
+      return { ...f, km: Math.round(d * 10) / 10, x: o.x, y: o.y, shape: silhouette(f), special: special(f, opt.codes) };
     })
     .filter((f) => !opt.radius || f.km <= opt.radius * 1.5)
     .sort((a, b) => a.km - b.km);
@@ -594,7 +640,8 @@ class HaFlightsCard extends HTMLElement {
     if (config.airfields !== undefined && !Array.isArray(config.airfields)) throw new Error('ha-flights-card: "airfields" muss eine Liste sein');
     this._config = { theme: 'light', radius_km: 15, ...config, sources: sources.map((s) => (typeof s === 'string' ? { entity: s } : s)) };
     this._fields = airfields(this._config.airfields);
-    this._military = [...MILITARY_CALLSIGNS, ...(this._config.military_callsigns || [])];
+    const sc = this._config.special_codes || {};
+    this._codes = specialCodes({ ...sc, military: [...(sc.military || []), ...(this._config.military_callsigns || [])] });
     this._teardown();
     this._started = false;
     if (this._hass && this.isConnected) this._start();
@@ -749,7 +796,7 @@ class HaFlightsCard extends HTMLElement {
     }
     const radius = Number(c.radius_km) || 15;
     const raw = merge(c.sources.map((s) => flightsFromState(h.states[s.entity], s.name || s.entity)));
-    const flights = enrich(raw, home, { radius, military: this._military });
+    const flights = enrich(raw, home, { radius, codes: this._codes });
 
     // Eigene Spuren mitschreiben, falls die Quelle keine liefert.
     if (this._fresh) {

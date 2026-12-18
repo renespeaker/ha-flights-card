@@ -18,7 +18,7 @@ import {
   fmtKmh,
   fmtNum,
   clock,
-  MILITARY_CALLSIGNS,
+  specialCodes,
 } from './logic.js';
 
 const VERSION = '0.1.0';
@@ -196,7 +196,8 @@ class HaFlightsCard extends HTMLElement {
     if (config.airfields !== undefined && !Array.isArray(config.airfields)) throw new Error('ha-flights-card: "airfields" muss eine Liste sein');
     this._config = { theme: 'light', radius_km: 15, ...config, sources: sources.map((s) => (typeof s === 'string' ? { entity: s } : s)) };
     this._fields = airfields(this._config.airfields);
-    this._military = [...MILITARY_CALLSIGNS, ...(this._config.military_callsigns || [])];
+    const sc = this._config.special_codes || {};
+    this._codes = specialCodes({ ...sc, military: [...(sc.military || []), ...(this._config.military_callsigns || [])] });
     this._teardown();
     this._started = false;
     if (this._hass && this.isConnected) this._start();
@@ -351,7 +352,7 @@ class HaFlightsCard extends HTMLElement {
     }
     const radius = Number(c.radius_km) || 15;
     const raw = merge(c.sources.map((s) => flightsFromState(h.states[s.entity], s.name || s.entity)));
-    const flights = enrich(raw, home, { radius, military: this._military });
+    const flights = enrich(raw, home, { radius, codes: this._codes });
 
     // Eigene Spuren mitschreiben, falls die Quelle keine liefert.
     if (this._fresh) {
