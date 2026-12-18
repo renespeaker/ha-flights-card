@@ -280,6 +280,7 @@ const CARGO_CODES = [
   'DHK', 'BCS', 'DHX', 'DAE', 'EAT', 'DHL', // DHL (European Air Transport Leipzig, DHL Air UK …)
   'UPS', 'FDX', 'TAY', 'ABR', 'SWN', 'BOX', 'GEC', 'CLX', 'ICV', 'MPH', 'CKS', 'GTI', 'PAC', 'NCA', 'ABW', 'CLU',
   'AHK', 'CAO', 'CKK', 'CSS', 'SQC', 'KZR', 'TPA', 'NPT', 'RCF', 'MNB', 'BSC', 'LCO', 'QAC', 'ETC', 'CHG', 'JOS',
+  'SRR', 'SRN', 'SAR', 'CGF', // Star Air (UPS), SprintAir, Cargo Air – oft in Köln/Bonn
 ];
 
 /** Frachtflug? Am Kürzel, am Airline-Namen oder an Frachter-Typen („767-300F“, „Freighter“). */

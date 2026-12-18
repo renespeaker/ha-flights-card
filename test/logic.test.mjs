@@ -286,6 +286,7 @@ test('ADAC wird am Betreiber erkannt', () => {
 
 test('Cargo an Kürzel, Name oder Frachter-Typ', () => {
   assert.equal(isCargo({ callsign: 'BCS4AB', op: '', airline: '' }), true);
+  assert.equal(isCargo({ callsign: 'SRR1234', op: '', airline: '' }), true);
   assert.equal(isCargo({ callsign: 'UPS237', op: 'UPS', airline: 'UPS' }), true);
   assert.equal(isCargo({ callsign: 'XYZ1', op: '', airline: '', model: 'Boeing 767-300F' }), true);
   assert.equal(isCargo({ callsign: 'EWG582', op: 'EWG', airline: 'Eurowings', model: 'Airbus A320' }), false);
