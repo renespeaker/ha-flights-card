@@ -581,9 +581,19 @@ export function learnedOver(mem, kind, code) {
  */
 export function overLog(state, flights, now, opt = {}) {
   const day = dayKey(now);
-  const s = state && state.day === day ? { ...state, keys: { ...state.keys }, events: [...state.events] } : { day, keys: {}, events: [] };
+  const s = state && state.day === day ? { ...state, keys: { ...state.keys }, events: [...state.events], close: [...(state.close || [])] } : { day, keys: {}, events: [], close: [] };
   const km = opt.distance_km ?? 1.5;
   const maxM = opt.altitude_m ?? 3000;
+  // Knappste Vorbeiflüge des Tages (je Flug der kleinste Abstand), für die Füllzeilen unter „Heute über uns“
+  for (const f of flights) {
+    if (f.ground || f.altM === null || f.km === null || f.km > 10) continue;
+    const i = s.close.findIndex((x) => x.key === f.key);
+    if (i >= 0 && s.close[i].km <= f.km) continue;
+    const e = { key: f.key, t: now.getTime(), label: f.label, type: f.model || f.code || '', alt: f.altM, km: f.km, kind: f.special ? f.special.kind : '' };
+    if (i >= 0) s.close[i] = e;
+    else s.close.push(e);
+  }
+  s.close = s.close.sort((a, b) => a.km - b.km).slice(0, 8);
   for (const f of flights) {
     if (f.ground || f.altM === null || f.altM > maxM || f.km > km || s.keys[f.key]) continue;
     s.keys[f.key] = true;
