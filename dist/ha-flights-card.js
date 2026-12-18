@@ -228,19 +228,19 @@ function militaryHex(hex) {
   const n = parseInt(hex, 16);
   return Number.isFinite(n) && hex.length === 6 && MILITARY_HEX.some(([a, b]) => n >= a && n <= b);
 }
-const KIND_TEXT = { police: 'Polizei', rescue: 'Rettung', military: 'Militär', other: 'Sonderflug' };
+const KIND_TEXT = { police: 'Polizei', rescue: 'Rettung', adac: 'ADAC', military: 'Militär', other: 'Sonderflug' };
 
-/** Codes vereinigen: eingebaut plus eigene (special_codes: { military: [...], police: [...], rescue: [...], other: [...] }). */
+/** Codes vereinigen: eingebaut plus eigene (special_codes: { military: [...], police: [...], rescue: [...], adac: [...], other: [...] }). */
 function specialCodes(extra = {}) {
   const out = {};
-  for (const k of ['police', 'rescue', 'military', 'other']) {
+  for (const k of ['police', 'rescue', 'adac', 'military', 'other']) {
     out[k] = [...new Set([...(SPECIAL_CODES[k] || []), ...((extra && extra[k]) || [])].map((s) => String(s).toUpperCase().replace(/\s/g, '')).filter(Boolean))];
   }
   return out;
 }
 const DEFAULT_CODES = specialCodes();
 
-/** Besonderer Flug? Gibt { kind, text } zurück: emergency, rescue, police, military, other – oder null. */
+/** Besonderer Flug? Gibt { kind, text } zurück: emergency, adac, rescue, police, military, other – oder null. */
 function special(f, codes = DEFAULT_CODES) {
   const sq = f.squawk;
   if (sq === '7700') return { kind: 'emergency', text: 'Notfall' };
@@ -249,15 +249,39 @@ function special(f, codes = DEFAULT_CODES) {
   const cs = f.callsign.replace(/\s/g, '');
   const op = (f.op || (/^[A-Z]{3}\d/.test(cs) ? cs.slice(0, 3) : '')).toUpperCase();
   const hit = (list) => list.some((c) => (c.length === 3 ? op === c || (cs.length > 3 && cs.startsWith(c) && /\d/.test(cs[3])) : cs.startsWith(c)));
+  const name = f.airline || '';
+  // ADAC Luftrettung fliegt wie die anderen als „Christoph“; erkennbar am Betreiber oder an eigenen Codes.
+  if (/\bADAC\b/i.test(name) || (codes.adac && codes.adac.length && hit(codes.adac))) return { kind: 'adac', text: KIND_TEXT.adac };
   for (const kind of ['rescue', 'police', 'military', 'other']) {
     if (codes[kind] && hit(codes[kind])) return { kind, text: KIND_TEXT[kind] };
   }
   if (f.hex && militaryHex(f.hex)) return { kind: 'military', text: KIND_TEXT.military };
-  const name = f.airline;
   if (/rettung|ambulan|rescue|christoph|rega\b/i.test(name)) return { kind: 'rescue', text: KIND_TEXT.rescue };
   if (/polizei|police/i.test(name)) return { kind: 'police', text: KIND_TEXT.police };
   if (/air force|luftwaffe|army|navy|military|bundeswehr|nato|marine/i.test(name)) return { kind: 'military', text: KIND_TEXT.military };
   return null;
+}
+
+/** Gruppen für die Filter-Chips, in Anzeige-Reihenfolge. */
+const GROUPS = [
+  ['line', 'Linie'],
+  ['private', 'Privat'],
+  ['police', 'Polizei'],
+  ['rescue', 'Rettung'],
+  ['military', 'Militär'],
+];
+
+/** Gruppe eines (angereicherten) Flugs: Linie, Privat, Polizei, Rettung (mit ADAC) oder Militär. */
+function group(f) {
+  const k = f.special && f.special.kind;
+  if (k === 'police' || k === 'military') return k;
+  if (k === 'rescue' || k === 'adac') return 'rescue';
+  return f.airline || f.number || /^[A-Z]{3}\d/.test(f.callsign || '') ? 'line' : 'private';
+}
+
+/** Ausgeblendet über die Chips? Notfälle (Squawk 7700/7600/7500) bleiben immer sichtbar. */
+function hiddenBy(f, hide) {
+  return !!(hide && hide.size && !(f.special && f.special.kind === 'emergency') && hide.has(group(f)));
 }
 
 // ---------- Lage ----------
@@ -268,7 +292,9 @@ function enrich(flights, home, opt = {}) {
     .map((f) => {
       const d = distKm(home, f);
       const o = offsetKm(home, f);
-      return { ...f, km: Math.round(d * 10) / 10, x: o.x, y: o.y, shape: silhouette(f), special: special(f, opt.codes) };
+      const e = { ...f, km: Math.round(d * 10) / 10, x: o.x, y: o.y, shape: silhouette(f), special: special(f, opt.codes) };
+      e.approach = approach(e, opt.approach);
+      return e;
     })
     .filter((f) => !opt.radius || f.km <= opt.radius * 1.5)
     .sort((a, b) => a.km - b.km);
@@ -305,6 +331,28 @@ function isLow(f, low = {}) {
   return !f.ground && f.altM !== null && f.altM <= m && f.km <= km;
 }
 
+/**
+ * Kommt es auf uns zu? Aus Kurs und Tempo den nächsten Punkt der Flugbahn zum Zuhause schätzen.
+ * Gibt { min, km, x, y } zurück (Minuten bis dahin, Abstand dort, Lage des Punkts in km wie offsetKm), sonst null.
+ * Standard: innerhalb von 5 Minuten näher als 2 km und nicht höher als 3000 m.
+ */
+function approach(f, opt = {}) {
+  const maxMin = opt.minutes ?? 5;
+  const maxKm = opt.distance_km ?? 2;
+  const maxM = opt.altitude_m ?? 3000;
+  if (f.ground || f.altM === null || f.altM > maxM || !f.kmh || f.kmh < 30 || f.track === null || f.track === undefined) return null;
+  if (f.km <= maxKm) return null; // ist schon da: das zeigt „Tief über uns“
+  const r = (f.track * Math.PI) / 180;
+  const vx = (Math.sin(r) * f.kmh) / 60;
+  const vy = (-Math.cos(r) * f.kmh) / 60; // y zeigt wie bei offsetKm nach Süden
+  const t = -(f.x * vx + f.y * vy) / (vx * vx + vy * vy);
+  if (!(t > 0) || t > maxMin) return null;
+  const x = f.x + vx * t;
+  const y = f.y + vy * t;
+  const km = Math.hypot(x, y);
+  return km <= maxKm ? { min: t, km, x, y } : null;
+}
+
 /** Trend der Höhe als Pfeil. */
 function trend(f) {
   if (f.vs === null || f.vs === undefined || Math.abs(f.vs) < 1) return '–';
@@ -316,6 +364,7 @@ function overview(flights, opt = {}) {
   const air = flights.filter((f) => !f.ground);
   const emergency = air.find((f) => f.special && f.special.kind === 'emergency');
   const low = air.filter((f) => isLow(f, opt.low)).sort((a, b) => a.altM - b.altM)[0];
+  const coming = air.map((f) => ({ f, a: f.approach || approach(f, opt.approach) })).filter((x) => x.a).sort((a, b) => a.a.min - b.a.min)[0];
   const sp = air.find((f) => f.special && f.special.kind !== 'emergency' && f.km <= (opt.radius || 15));
   const circ = air.find((f) => f.circling && (f.special || f.shape === 'heli'));
   const near = air[0];
@@ -325,6 +374,12 @@ function overview(flights, opt = {}) {
   if (emergency) return { level: 'emergency', title: `${emergency.special.text}: ${emergency.label}`, sub: `Squawk ${emergency.squawk} · ${desc(emergency)}`, focus: emergency };
   if (circ) return { level: 'special', title: `${circ.special ? circ.special.text : 'Hubschrauber'} kreist: ${circ.label}`, sub: desc(circ), focus: circ };
   if (low) return { level: 'low', title: `Tief über uns: ${low.label}`, sub: desc(low), focus: low };
+  if (coming) {
+    const m = Math.max(1, Math.round(coming.a.min));
+    const where = coming.a.km < 0.4 ? 'direkt über uns' : `${fmtKm(coming.a.km)} neben uns`;
+    const f = coming.f;
+    return { level: 'low', title: `Kommt auf uns zu: ${f.label}`, sub: [`in ${m === 1 ? 'etwa 1 Minute' : `etwa ${m} Minuten`} ${where}`, who(f), f.altM !== null ? fmtAlt(f.altM) : ''].filter(Boolean).join(' · '), focus: f };
+  }
   if (sp) return { level: 'special', title: `${sp.special.text} in der Nähe: ${sp.label}`, sub: desc(sp), focus: sp };
   if (!near) {
     const gnd = flights.filter((f) => f.ground);
@@ -563,14 +618,17 @@ const clock = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMin
 const fmtNum = de;
 
 
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
 const FIELD_KEY = 'ha-flights-card.fields';
 const REG_KEY = 'ha-flights-card.regulars';
+const HIDE_KEY = 'ha-flights-card.hide';
 const SELECT_MS = 90000;
 const TRAIL_POINTS = 30;
+// Farbe je Art (siehe docs/design-system.md): Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Notfall --bad
+const KIND_PILL = { emergency: 'bad', police: 'pol', rescue: 'res', adac: 'adac', military: 'mil', other: 'warn' };
 
 // ---------- Symbole ----------
 
@@ -597,9 +655,11 @@ const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"
 const STYLE = `
 :host{display:block;position:relative;overflow:hidden;box-sizing:border-box;font-family:Inter,Roboto,system-ui,sans-serif;background:var(--bg);
   --bg:#F2F4F6;--card:#FFFFFF;--inner:#EEF1F4;--line:#D9DFE5;--text:#16202A;--muted:#55626E;--border:#B5C0CA;
-  --accent:#F2B544;--acc-t:#8A5A00;--good:#1E9E7A;--warn:#C98A00;--bad:#D64545}
+  --accent:#F2B544;--acc-t:#8A5A00;--good:#1E9E7A;--warn:#C98A00;--bad:#D64545;
+  --police:#2F45B5;--rescue:#C4162F;--adac:#FFC400;--adac-t:#6B5200;--military:#5F7A1F}
 :host([data-theme="dark"]){--bg:#0F1418;--card:#182028;--inner:#1F2933;--line:#26313B;--text:#E8EEF2;--muted:#9AA8B4;--border:#33414D;
-  --acc-t:#F2B544;--good:#5FD4B1;--warn:#F2B544;--bad:#FF6B6B}
+  --acc-t:#F2B544;--good:#5FD4B1;--warn:#F2B544;--bad:#FF6B6B;
+  --police:#8796FF;--rescue:#FF5C72;--adac:#FFD43B;--adac-t:#FFD43B;--military:#A8C657}
 *{box-sizing:border-box}
 .stage{position:absolute;left:0;top:0;width:${DESIGN_W}px;height:${DESIGN_H}px;transform-origin:0 0;padding:16px;display:grid;gap:12px;
   grid-template-columns:384px 384px 456px;grid-template-rows:112px 530px minmax(0,1fr);
@@ -617,6 +677,10 @@ h2{margin:0;font-size:11.5px;font-weight:700;letter-spacing:1px;text-transform:u
 .pill.warn{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
 .pill.bad{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
 .pill.acc{background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--acc-t)}
+.pill.pol{background:color-mix(in srgb,var(--police) 16%,transparent);color:var(--police)}
+.pill.res{background:color-mix(in srgb,var(--rescue) 15%,transparent);color:var(--rescue)}
+.pill.adac{background:var(--adac);color:#1A1A1A}
+.pill.mil{background:color-mix(in srgb,var(--military) 20%,transparent);color:var(--military)}
 button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;background:none;border:0;padding:0}
 
 /* Kopf */
@@ -626,6 +690,14 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .head[data-level="low"] .badge,.head[data-level="special"] .badge{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
 .head[data-level="emergency"] .badge{background:color-mix(in srgb,var(--bad) 16%,transparent);color:var(--bad)}
 .head[data-level="emergency"] .ttl{color:var(--bad)}
+/* Über dem Dach oder im Anflug auf uns: der Kopf leuchtet auf, bis es vorbei ist */
+.head[data-level="low"]{box-shadow:inset 0 0 0 3px var(--warn);animation:glow 1.6s ease-in-out infinite}
+.head[data-level="emergency"]{box-shadow:inset 0 0 0 3px var(--bad);animation:glow 1.2s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:inset 0 0 0 3px transparent}}
+.head[data-kind="police"] .badge{background:color-mix(in srgb,var(--police) 16%,transparent);color:var(--police)}
+.head[data-kind="rescue"] .badge{background:color-mix(in srgb,var(--rescue) 15%,transparent);color:var(--rescue)}
+.head[data-kind="adac"] .badge{background:var(--adac);color:#1A1A1A}
+.head[data-kind="military"] .badge{background:color-mix(in srgb,var(--military) 20%,transparent);color:var(--military)}
 .ttl{font-size:30px;font-weight:800;letter-spacing:-.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub{font-size:14px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .htxt{min-width:0;flex:1}
@@ -649,20 +721,44 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .af circle{fill:none;stroke:var(--border);stroke-width:2}
 .af text{fill:var(--muted);font-size:11px;font-weight:600}
 .trail{fill:none;stroke:var(--muted);stroke-width:2;stroke-dasharray:2 4;opacity:.7;stroke-linecap:round}
-.trail.sel{stroke:var(--accent);opacity:1}
+.trail.sel{stroke:var(--text);opacity:1}
 .trail.sp{stroke:var(--warn);opacity:1}
 .trail.em{stroke:var(--bad);opacity:1}
+.trail.pol{stroke:var(--police);opacity:1}
+.trail.res{stroke:var(--rescue);opacity:1}
+.trail.adac{stroke:var(--adac);opacity:1}
+.trail.mil{stroke:var(--military);opacity:1}
 .ac{cursor:pointer}
 .ac .body{fill:var(--text)}
 .ac .rotor{stroke:var(--text);stroke-width:1.6;fill:none;opacity:.6}
 .ac.gnd .body{fill:var(--muted)}
-.ac.sel .body{fill:var(--accent);stroke:var(--card);stroke-width:1}
+.ac .body{stroke:var(--card);stroke-width:1.2;paint-order:stroke}
 .ac.sp .body{fill:var(--warn)}
 .ac.em .body{fill:var(--bad)}
+.ac.pol .body{fill:var(--police)}
+.ac.res .body{fill:var(--rescue)}
+.ac.adac .body{fill:var(--adac);stroke:#6B5200}
+.ac.mil .body{fill:var(--military)}
+.ac.sp .rotor{stroke:var(--warn);opacity:1}.ac.em .rotor{stroke:var(--bad);opacity:1}.ac.pol .rotor{stroke:var(--police);opacity:1}
+.ac.res .rotor{stroke:var(--rescue);opacity:1}.ac.adac .rotor{stroke:#B38900;opacity:1}.ac.mil .rotor{stroke:var(--military);opacity:1}
+.aim{stroke:var(--warn);stroke-width:2;stroke-dasharray:6 4}
+.selring{fill:color-mix(in srgb,var(--accent) 20%,transparent);stroke:var(--accent);stroke-width:2.5}
+.ac.em .selring,.ac.em .edge{animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.35}}
 .ac .hit{fill:transparent}
 .lab{fill:var(--text);font-size:12.5px;font-weight:700}
 .lab2{fill:var(--muted);font-size:11.5px}
 .empty{fill:var(--muted);font-size:14px}
+.chips{display:flex;gap:6px;min-width:0}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
+.chip b{font-weight:700;color:var(--muted)}
+.chip.private i{background:var(--muted)}
+.chip.police i{background:var(--police)}
+.chip.rescue i{background:var(--rescue)}
+.chip.military i{background:var(--military)}
+.chip.off{background:none;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line);text-decoration:line-through}
+.chip.off i{opacity:.35}
 
 /* Nächstes Flugzeug */
 .next{grid-column:3}
@@ -785,7 +881,7 @@ class HaFlightsCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage">
       <div class="card head" id="head"><div class="badge">${svg(PLANE)}</div><div class="htxt"><div class="ttl" id="ttl"></div><div class="sub" id="sub"></div></div>
         <div class="today"><div class="hd"><h2 id="thd"></h2><span class="r num" id="tr"></span></div><div class="stats num" id="stats"></div></div></div>
-      <div class="card radar"><div class="hd"><h2>Live-Radar</h2><span class="r num" id="rr"></span></div><svg id="rad" viewBox="0 0 740 470"></svg></div>
+      <div class="card radar"><div class="hd"><h2>Live-Radar</h2><span class="chips" id="chips"></span><span class="r num" id="rr"></span></div><svg id="rad" viewBox="0 0 740 470"></svg></div>
       <div class="card next" id="next"></div>
       <div class="card list"><div class="hd"><h2>Im Umkreis</h2><span class="r num" id="lr"></span></div><div id="rows"></div></div>
       <div class="card board">${a && (a.departures || a.arrivals)
@@ -794,12 +890,13 @@ class HaFlightsCard extends HTMLElement {
     </div>`;
     const root = this.shadowRoot;
     const $ = (id) => root.getElementById(id);
-    this._el = { stage: root.querySelector('.stage'), head: $('head'), ttl: $('ttl'), sub: $('sub'), thd: $('thd'), tr: $('tr'), stats: $('stats'), rr: $('rr'), rad: $('rad'), next: $('next'), lr: $('lr'), rows: $('rows'), board: $('board'), br: $('br') };
+    this._el = { stage: root.querySelector('.stage'), head: $('head'), ttl: $('ttl'), sub: $('sub'), thd: $('thd'), tr: $('tr'), stats: $('stats'), rr: $('rr'), chips: $('chips'), rad: $('rad'), next: $('next'), lr: $('lr'), rows: $('rows'), board: $('board'), br: $('br') };
     this._tab = a && a.departures ? 'departures' : 'arrivals';
     this._trails = new Map();
     this._log = this._load(LOG_KEY);
     this._flog = this._load(FIELD_KEY) || {};
     this._regs = this._load(REG_KEY) || {};
+    this._hide = new Set(this._load(HIDE_KEY) || this._config.hide || []);
     root.addEventListener('click', (ev) => this._onClick(ev));
     this._timers = [setInterval(() => this._queue(), 30000)];
     if (typeof ResizeObserver !== 'undefined') {
@@ -847,9 +944,14 @@ class HaFlightsCard extends HTMLElement {
   }
 
   _onClick(ev) {
-    const t = ev.target.closest('[data-key],[data-tab]');
+    const t = ev.target.closest('[data-key],[data-tab],[data-grp]');
     if (!t) return;
-    if (t.dataset.tab) {
+    if (t.dataset.grp) {
+      const g = t.dataset.grp;
+      if (this._hide.has(g)) this._hide.delete(g);
+      else this._hide.add(g);
+      this._save(HIDE_KEY, [...this._hide]);
+    } else if (t.dataset.tab) {
       this._tab = t.dataset.tab;
       this.shadowRoot.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === this._tab));
     } else {
@@ -898,7 +1000,7 @@ class HaFlightsCard extends HTMLElement {
     }
     const radius = Number(c.radius_km) || 15;
     const raw = merge(c.sources.map((s) => flightsFromState(h.states[s.entity], s.name || s.entity)));
-    const flights = enrich(raw, home, { radius, codes: this._codes });
+    const flights = enrich(raw, home, { radius, codes: this._codes, approach: c.approach });
 
     // Eigene Spuren und Logbücher nur bei neuen Daten fortschreiben.
     if (this._fresh) {
@@ -924,31 +1026,37 @@ class HaFlightsCard extends HTMLElement {
     // Kreist es? Aus der Spur der Quelle oder der eigenen.
     for (const f of flights) f.circling = circling(f.trail.length >= 5 ? f.trail : this._trails.get(f.key));
 
-    const ov = overview(flights.filter((f) => f.km <= radius), { low: c.low, radius });
+    const all = flights;
+    const shown = flights.filter((f) => !hiddenBy(f, this._hide));
+    const ov = overview(shown.filter((f) => f.km <= radius), { low: c.low, radius, approach: c.approach });
     if (this._sel && (Date.now() - this._selAt > SELECT_MS || !flights.some((f) => f.key === this._sel))) this._sel = null;
-    const focus = (this._sel && flights.find((f) => f.key === this._sel)) || ov.focus;
+    const focus = (this._sel && shown.find((f) => f.key === this._sel)) || ov.focus;
 
     // Kopf
     e.head.dataset.level = ov.level;
+    e.head.dataset.kind = ov.level === 'special' && ov.focus && ov.focus.special ? ov.focus.special.kind : '';
     e.ttl.textContent = ov.title;
     e.sub.textContent = ov.sub;
     this._renderStats(flights, now);
 
     // Radar
     e.rr.innerHTML = `Umkreis <b>${fmtNum(radius)} km</b> · aktualisiert ${esc(this._updated(now))}`;
-    e.rad.innerHTML = this._radar(flights, home, radius, focus);
+    const count = {};
+    for (const f of all) if (f.km <= radius) count[group(f)] = (count[group(f)] || 0) + 1;
+    e.chips.innerHTML = GROUPS.map(([g, name]) => `<button class="chip ${g}${this._hide.has(g) ? ' off' : ''}" data-grp="${g}"><i></i>${name}<b>${count[g] || 0}</b></button>`).join('');
+    e.rad.innerHTML = this._radar(shown, home, radius, focus);
 
     // Nächstes / ausgewähltes Flugzeug
     e.next.innerHTML = this._nextCard(focus, now);
 
     // Liste
-    const list = flights.filter((f) => f.km <= radius);
+    const list = shown.filter((f) => f.km <= radius);
     const lg = this._log;
     e.lr.innerHTML = `<b>${list.filter((f) => !f.ground).length}</b> in der Luft${lg ? ` · heute <b>${fmtNum(lg.count)}</b> gesehen${lg.lowest ? ` · tiefster ${esc(fmtAlt(lg.lowest.alt))} (${esc(lg.lowest.label)})` : ''}` : ''}`;
     e.rows.innerHTML = list.length
       ? `<table class="num"><colgroup><col style="width:110px"><col style="width:180px"><col><col style="width:112px"><col style="width:88px"><col style="width:92px"></colgroup>
         <tr><th>Flug</th><th>Airline · Typ</th><th>Route</th><th class="r">Höhe</th><th class="r">Tempo</th><th class="r">Entfernung</th></tr>
-        ${list.slice(0, 5).map((f) => `<tr data-key="${esc(f.key)}" class="${focus && f.key === focus.key ? 'sel' : ''}"><td><b>${esc(f.label)}</b></td><td>${esc([f.airline || (f.reg && /^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.code || f.model].filter(Boolean).join(' · '))}</td><td>${esc(routeText(f, this._fieldIndex()) || (f.ground ? 'am Boden' : ''))}${f.special ? `<span class="pill ${f.special.kind === 'emergency' ? 'bad' : 'warn'}">${esc(f.special.text)}</span>` : this._regular(f) ? `<span class="pill">${esc(this._regular(f))}</span>` : ''}${f.circling ? '<span class="pill warn">kreist</span>' : ''}</td><td class="r">${f.ground ? 'Boden' : `${esc(fmtAlt(f.altM))} <span class="tr">${trend(f)}</span>`}</td><td class="r">${esc(fmtKmh(f.kmh))}</td><td class="r"><b>${esc(fmtKm(f.km))}</b></td></tr>`).join('')}</table>`
+        ${list.slice(0, 5).map((f) => `<tr data-key="${esc(f.key)}" class="${focus && f.key === focus.key ? 'sel' : ''}"><td><b>${esc(f.label)}</b></td><td>${esc([f.airline || (f.reg && /^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.code || f.model].filter(Boolean).join(' · '))}</td><td>${esc(routeText(f, this._fieldIndex()) || (f.ground ? 'am Boden' : ''))}${f.special ? `<span class="pill ${KIND_PILL[f.special.kind] || 'warn'}">${esc(f.special.text)}</span>` : this._regular(f) ? `<span class="pill">${esc(this._regular(f))}</span>` : ''}${f.circling ? '<span class="pill warn">kreist</span>' : ''}</td><td class="r">${f.ground ? 'Boden' : `${esc(fmtAlt(f.altM))} <span class="tr">${trend(f)}</span>`}</td><td class="r">${esc(fmtKmh(f.kmh))}</td><td class="r"><b>${esc(fmtKm(f.km))}</b></td></tr>`).join('')}</table>`
       : `<div class="nolist">Gerade ist im Umkreis von ${fmtNum(radius)} km nichts unterwegs.</div>`;
 
     // Tafel oder Logbuch
@@ -1012,59 +1120,147 @@ class HaFlightsCard extends HTMLElement {
   }
 
   _radar(flights, home, radius, focus) {
-    const cx = 370;
-    const cy = 235;
-    const R = 219;
+    const W = 740;
+    const H = 470;
+    const cx = W / 2;
+    const cy = H / 2;
+    // Standard: Kreis über die ganze Breite ziehen (oben und unten angeschnitten), radar_fit: circle zeigt den ganzen Kreis.
+    const fitCircle = this._config.radar_fit === 'circle';
+    const R = fitCircle ? 219 : 345;
     const k = R / radius;
+    const M = 8;
     const step = radius / 3;
     const ringKm = [1, 2, 3].map((i) => Math.round(step * i * 10) / 10);
     const pt = (p) => {
       const o = offsetKm(home, p);
       return [cx + o.x * k, cy + o.y * k];
     };
-    const inside = (x, y) => Math.hypot(x - cx, y - cy) <= R + 2;
-    let out = `<line class="axis" x1="${cx}" y1="10" x2="${cx}" y2="460"/><line class="axis" x1="${cx - R}" y1="${cy}" x2="${cx + R}" y2="${cy}"/>`;
-    out += ringKm.map((km, i) => `<circle class="ring" cx="${cx}" cy="${cy}" r="${(R * (i + 1)) / 3}"/><text class="rl" x="${cx + 6}" y="${cy - (R * (i + 1)) / 3 + 7}">${fmtNum(km, km % 1 ? 1 : 0)} km</text>`).join('');
-    out += `<text class="cp" x="${cx}" y="10" text-anchor="middle" dy="-1">N</text><text class="cp" x="${cx + R + 12}" y="${cy + 4}">O</text><text class="cp" x="${cx - R - 22}" y="${cy + 4}">W</text><text class="cp" x="${cx}" y="${cy + R + 12}" text-anchor="middle">S</text>`;
-    // Flugplätze
+    const inView = (x, y) => x >= M && x <= W - M && y >= M && y <= H - M;
+    const boxes = [];
+    const hits = (b) => b.x < M || b.y < M || b.x + b.w > W - M || b.y + b.h > H - M || boxes.some((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y);
+    const take = (b) => (boxes.push(b), b);
+    const textW = (s, px) => String(s).length * px;
+
+    let out = `<defs><clipPath id="rclip"><rect x="0" y="0" width="${W}" height="${H}"/></clipPath></defs><g clip-path="url(#rclip)">`;
+    out += `<line class="axis" x1="${cx}" y1="${M}" x2="${cx}" y2="${H - M}"/><line class="axis" x1="${cx - R}" y1="${cy}" x2="${cx + R}" y2="${cy}"/>`;
+    out += ringKm.map((km, i) => `<circle class="ring" cx="${cx}" cy="${cy}" r="${(R * (i + 1)) / 3}"/>`).join('');
+    out += '</g>';
+    // Ring-Beschriftung auf der Ost-Achse, dort ist sie immer sichtbar
+    out += ringKm.map((km, i) => {
+      const x = cx + (R * (i + 1)) / 3 - 4;
+      take({ x: x - 40, y: cy - 17, w: 40, h: 13 });
+      return `<text class="rl" x="${x}" y="${cy - 6}" text-anchor="end">${fmtNum(km, km % 1 ? 1 : 0)} km</text>`;
+    }).join('');
+    out += `<text class="cp" x="${cx + 8}" y="${M + 12}">N</text><text class="cp" x="${cx + 8}" y="${H - M - 2}">S</text><text class="cp" x="${Math.min(cx + R + 6, W - M - 10)}" y="${cy + 16}">O</text><text class="cp" x="${Math.max(cx - R - 14, M + 2)}" y="${cy + 16}">W</text>`;
+    // Zuhause und Flugzeug-Symbole zuerst als belegt merken, damit keine Schrift darüber liegt
+    take({ x: cx - 13, y: cy - 12, w: 26, h: 24 });
+    const shown = flights.filter((f) => f.km <= radius * 1.02).slice(0, 25);
+    const pos = new Map(shown.map((f) => [f.key, pt(f)]));
+    for (const [x, y] of pos.values()) if (inView(x, y)) take({ x: x - 9, y: y - 9, w: 18, h: 18 });
+    // Flugplätze mit Bahnen; Name unten, oben, rechts oder links – wo Platz ist
+    let afOut = '';
     for (const f of this._fields) {
       const [x, y] = pt(f);
-      if (!inside(x, y)) continue;
-      const lines = f.runways.length
-        ? [...new Set(f.runways.map((r) => r % 180))].map((r, i) => {
-            const len = 16;
+      if (!inView(x, y)) continue;
+      const rws = [...new Set(f.runways.map((r) => r % 180))];
+      const lines = rws.length
+        ? rws.map((r, i) => {
+            const len = 13;
             const dx = Math.sin((r * Math.PI) / 180) * len;
             const dy = -Math.cos((r * Math.PI) / 180) * len;
-            const off = i * 7;
-            return `<line x1="${x - dx + off}" y1="${y - dy}" x2="${x + dx + off}" y2="${y + dy}"/>`;
+            const off = i * 6;
+            return `<line x1="${(x - dx + off).toFixed(1)}" y1="${(y - dy).toFixed(1)}" x2="${(x + dx + off).toFixed(1)}" y2="${(y + dy).toFixed(1)}"/>`;
           }).join('')
-        : `<circle cx="${x}" cy="${y}" r="6"/>`;
-      out += `<g class="af">${lines}<text x="${x}" y="${y + 28}" text-anchor="middle">${esc(f.name)}</text></g>`;
+        : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/>`;
+      take({ x: x - 14, y: y - 14, w: 28 + (rws.length > 1 ? 6 : 0), h: 28 });
+      const w = textW(f.name, 6.6);
+      const spots = [
+        [x - w / 2, y + 16, 'middle', x, y + 26],
+        [x - w / 2, y - 29, 'middle', x, y - 19],
+        [x + 18, y - 6, 'start', x + 18, y + 4],
+        [x - 18 - w, y - 6, 'end', x - 18, y + 4],
+      ];
+      let lab = '';
+      for (const [bx, by, a, tx, ty] of spots) {
+        const b = { x: bx, y: by, w, h: 13 };
+        if (!hits(b)) {
+          take(b);
+          lab = `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${a}">${esc(f.name)}</text>`;
+          break;
+        }
+      }
+      afOut += `<g class="af">${lines}${lab}</g>`;
     }
+    out += afOut;
     out += `<path class="home" d="M${cx} ${cy - 10}l11 10h-4v10h-14v-10h-4z"/>`;
-    // Spuren, dann Flugzeuge (das ausgewählte zuletzt, damit es oben liegt)
-    const shown = flights.filter((f) => f.km <= radius * 1.02).slice(0, 25).sort((a, b) => (focus && a.key === focus.key) - (focus && b.key === focus.key));
-    const cls = (f) => (focus && f.key === focus.key ? 'sel' : f.special && f.special.kind === 'emergency' ? 'em' : f.special || isLow(f, this._config.low) ? 'sp' : '');
-    for (const f of shown) {
+
+    const isSel = (f) => focus && f.key === focus.key;
+    const cat = (f) => {
+      if (f.special) return { emergency: 'em', police: 'pol', rescue: 'res', adac: 'adac', military: 'mil' }[f.special.kind] || 'sp';
+      return isLow(f, this._config.low) || f.approach ? 'sp' : '';
+    };
+    // Spuren
+    const order = [...shown].sort((a, b) => isSel(a) - isSel(b));
+    for (const f of order) {
       const tr = (f.trail.length >= 2 ? f.trail : this._trails.get(f.key) || []).slice(-TRAIL_POINTS);
       if (tr.length < 2) continue;
-      const pts = tr.map((p) => pt({ lat: p[0], lon: p[1] })).filter(([x, y]) => inside(x, y));
-      const [fx, fy] = pt(f);
-      if (pts.length) out += `<polyline class="trail ${cls(f)}" points="${[...pts, [fx, fy]].map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')}"/>`;
+      const pts = tr.map((p) => pt({ lat: p[0], lon: p[1] }));
+      const [fx, fy] = pos.get(f.key);
+      out += `<polyline class="trail ${cat(f)}${isSel(f) ? ' sel' : ''}" clip-path="url(#rclip)" points="${[...pts, [fx, fy]].map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')}"/>`;
     }
-    // Bei großem Radius nur die nächsten, besonderen und das ausgewählte Flugzeug beschriften.
-    const labelled = new Set(flights.filter((f) => f.km <= radius * 1.02).filter((f, i) => i < 8 || f.special || cls(f)).map((f) => f.key));
-    for (const f of shown) {
-      const [x, y] = pt(f);
-      const c = cls(f);
-      const s = (SIZE[f.shape] || 1) * (c === 'sel' ? 1.15 : 0.9);
-      const right = x < cx + R - 120;
-      const lx = right ? x + 18 : x - 18;
-      const anchor = right ? 'start' : 'end';
+    // Kommt auf uns zu: gestrichelte Linie bis zum nächsten Punkt am Zuhause
+    for (const f of order) {
+      if (!f.approach) continue;
+      const [fx, fy] = pos.get(f.key);
+      out += `<line class="aim" x1="${fx.toFixed(1)}" y1="${fy.toFixed(1)}" x2="${(cx + f.approach.x * k).toFixed(1)}" y2="${(cy + f.approach.y * k).toFixed(1)}"/>`;
+    }
+    // Beschriftungen: ausgewähltes, Notfall, Sonderflüge, dann die nächsten – jede nur dort, wo sie nichts verdeckt
+    const prio = (f) => (isSel(f) ? 0 : cat(f) === 'em' ? 1 : f.special || f.approach ? 2 : 3);
+    const want = [...shown].filter((f, i) => i < 10 || f.special || f.approach || isSel(f)).sort((a, b) => prio(a) - prio(b) || a.km - b.km);
+    const labels = new Map();
+    for (const f of want) {
+      let [x, y] = pos.get(f.key);
+      const edge = !inView(x, y);
+      if (edge) [x, y] = [Math.min(Math.max(x, M + 10), W - M - 10), Math.min(Math.max(y, M + 10), H - M - 10)];
       const dest = f.to.iata || f.to.icao || '';
-      const sub = f.ground ? 'am Boden' : `${fmtAlt(f.altM)}${trend(f) !== '–' ? ` ${trend(f)}` : ''}${dest ? ` · ${dest}` : ''}`;
-      out += `<g class="ac ${c}${f.ground ? ' gnd' : ''}" data-key="${esc(f.key)}"><circle class="hit" cx="${x}" cy="${y}" r="18"/><g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${Math.round(f.track || 0)}) scale(${s})">${shapeSvg(f.shape, 'body')}</g>
-        ${labelled.has(f.key) ? `<text class="lab" x="${lx}" y="${y - 3}" text-anchor="${anchor}">${esc(f.label)}</text><text class="lab2" x="${lx}" y="${y + 12}" text-anchor="${anchor}">${esc(sub)}</text>` : ''}</g>`;
+      const sub = `${edge ? `${fmtKm(f.km)} ${compass(bearing(home, f))} · ` : ''}${f.ground ? 'am Boden' : `${fmtAlt(f.altM)}${trend(f) !== '–' ? ` ${trend(f)}` : ''}${dest ? ` · ${dest}` : ''}`}`;
+      const w = Math.max(textW(f.label, 7.8), textW(sub, 6.5));
+      const h = 30;
+      const g = isSel(f) ? 19 : 13;
+      const spots = [
+        [x + g, y - 18, 'start'],
+        [x - g - w, y - 18, 'end'],
+        [x + g, y - 34, 'start'],
+        [x + g, y - 2, 'start'],
+        [x - g - w, y - 34, 'end'],
+        [x - g - w, y - 2, 'end'],
+        [x - w / 2, y + 12, 'middle'],
+        [x - w / 2, y - 12 - h, 'middle'],
+      ];
+      let spot = spots.find(([bx, by]) => !hits({ x: bx, y: by, w, h }));
+      if (!spot && prio(f) <= 1) spot = x < cx ? spots[0] : spots[1];
+      if (!spot) continue;
+      const [bx, by, a] = spot;
+      take({ x: bx, y: by, w, h });
+      const tx = a === 'start' ? bx : a === 'end' ? bx + w : bx + w / 2;
+      labels.set(f.key, `<text class="lab" x="${tx.toFixed(1)}" y="${(by + 12).toFixed(1)}" text-anchor="${a}">${esc(f.label)}</text><text class="lab2" x="${tx.toFixed(1)}" y="${(by + 27).toFixed(1)}" text-anchor="${a}">${esc(sub)}</text>`);
+    }
+    // Flugzeuge (das ausgewählte zuletzt, damit es oben liegt); außerhalb der Fläche als Pfeil am Rand
+    for (const f of order) {
+      let [x, y] = pos.get(f.key);
+      const c = cat(f);
+      const sel = isSel(f);
+      const cls = `ac ${c}${sel ? ' sel' : ''}${f.ground ? ' gnd' : ''}`;
+      let body;
+      if (inView(x, y)) {
+        const s = (SIZE[f.shape] || 1) * (sel ? 0.85 : 0.7) * (f.shape === 'heli' ? 1.3 : f.shape === 'light' || f.shape === 'glider' ? 1.15 : 1);
+        body = `${sel ? `<circle class="selring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="15"/>` : ''}<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${Math.round(f.track || 0)}) scale(${s})">${shapeSvg(f.shape, 'body')}</g>`;
+      } else {
+        const ang = Math.atan2(y - cy, x - cx);
+        [x, y] = [Math.min(Math.max(x, M + 10), W - M - 10), Math.min(Math.max(y, M + 10), H - M - 10)];
+        body = `${sel ? `<circle class="selring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="13"/>` : ''}<path class="body edge" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${((ang * 180) / Math.PI + 90).toFixed(0)})" d="M0 -8l7 11h-14z"/>`;
+      }
+      out += `<g class="${cls}" data-key="${esc(f.key)}"><circle class="hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="18"/>${body}${labels.get(f.key) || ''}</g>`;
     }
     if (!shown.length) out += `<text class="empty" x="${cx}" y="${cy + 40}" text-anchor="middle">Gerade ist der Himmel frei.</text>`;
     return out;
@@ -1088,7 +1284,7 @@ class HaFlightsCard extends HTMLElement {
       ? `<img src="${esc(f.photo)}" alt="" referrerpolicy="no-referrer"><span class="tag">Foto: Flightradar24</span>`
       : `<svg viewBox="-16 -16 32 32">${shapeSvg(f.shape, 'body')}</svg>`;
     return `<div class="hd"><h2>${sel ? 'Ausgewählt' : f.ground ? 'Am Boden' : 'Am nächsten'}</h2><span class="r"><span class="pill acc num">${esc(fmtKm(f.km))}</span></span></div>
-      <div class="photo">${photo}${f.special ? `<span class="pill sp ${f.special.kind === 'emergency' ? 'bad' : 'warn'}">${esc(f.special.text)}</span>` : ''}</div>
+      <div class="photo">${photo}${f.special ? `<span class="pill sp ${KIND_PILL[f.special.kind] || 'warn'}">${esc(f.special.text)}</span>` : ''}</div>
       <div class="fl"><b>${esc(f.label)}</b><span class="mu">${esc([f.airline || (/^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.model || f.code, f.reg !== f.label ? f.reg : ''].filter(Boolean).join(' · '))}</span></div>
       ${hasRoute
         ? `<div class="route"><div class="ap"><b>${esc(code(f.from) || '–')}</b><small>${esc([name(f.from), dep ? clock(dep) : ''].filter(Boolean).join(' · '))}</small></div><div class="ln"><i style="left:${Math.round(span * 100)}%">${svg(PLANE)}</i></div><div class="ap"><b>${esc(code(f.to) || '–')}</b><small>${esc([name(f.to), arr ? `an ${clock(arr)}` : ''].filter(Boolean).join(' · '))}</small></div></div>`

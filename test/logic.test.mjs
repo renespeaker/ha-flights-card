@@ -10,6 +10,9 @@ import {
   special,
   specialCodes,
   enrich,
+  approach,
+  group,
+  hiddenBy,
   overview,
   airfields,
   atField,
@@ -240,4 +243,35 @@ test('Kreisen erkennen (z. B. Polizeihubschrauber über der Autobahn)', async ()
   heli[0].circling = true;
   const ov = overview(heli, {});
   assert.equal(ov.title, 'Hubschrauber kreist: verdeckt');
+});
+
+test('Kommt auf uns zu: Kurs zeigt aufs Zuhause', () => {
+  // 6 km westlich (x = -6), fliegt nach Osten mit 240 km/h (4 km/min), 600 m hoch
+  const f = { ground: false, altM: 600, kmh: 240, track: 90, km: 6, x: -6, y: 0.5 };
+  const a = approach(f);
+  assert.ok(a);
+  assert.equal(Math.round(a.min * 10) / 10, 1.5);
+  assert.equal(Math.round(a.km * 10) / 10, 0.5);
+  // fliegt weg
+  assert.equal(approach({ ...f, track: 270 }), null);
+  // zu hoch
+  assert.equal(approach({ ...f, altM: 9000 }), null);
+  // fliegt nördlich vorbei (y zeigt nach Süden, also -4 = 4 km nördlich)
+  assert.equal(approach({ ...f, y: -4 }), null);
+});
+
+test('Gruppen für die Chips, Notfall bleibt sichtbar', () => {
+  assert.equal(group({ airline: 'Eurowings', number: 'EW582', callsign: 'EWG582' }), 'line');
+  assert.equal(group({ airline: '', number: '', callsign: 'DEMFT' }), 'private');
+  assert.equal(group({ special: { kind: 'adac' } }), 'rescue');
+  assert.equal(group({ special: { kind: 'police' } }), 'police');
+  const hide = new Set(['private']);
+  assert.equal(hiddenBy({ airline: '', number: '', callsign: 'DEMFT' }, hide), true);
+  assert.equal(hiddenBy({ airline: '', number: '', callsign: 'DEMFT', special: { kind: 'emergency' } }, hide), false);
+});
+
+test('ADAC wird am Betreiber erkannt', () => {
+  const f = { squawk: '', callsign: 'CHX8', op: '', airline: 'ADAC Luftrettung', hex: '' };
+  assert.equal(special(f).kind, 'adac');
+  assert.equal(special({ ...f, airline: 'DRF Luftrettung' }).kind, 'rescue');
 });

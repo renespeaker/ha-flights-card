@@ -22,3 +22,17 @@ Gilt für `ha-start2-card` (Vorlage) und `ha-weather-card`; `ha-traffic-card` so
 | `--temp` | #E07B39 | #FF9F5A | Temperaturkurve |
 
 Knöpfe: 44–46 px hoch, Rand `--border`, Ecken 10 px. Ein Blau steht nur für Regen.
+
+
+## Flug-Karte: Farben je Art (ha-flights-card, ab 0.2.0)
+
+Eigene Töne, damit sie nicht mit den Zustandsfarben oder dem Regen-Blau verwechselt werden. Sie stehen nur für die Art eines Flugs, nie für gut/schlecht.
+
+| Token | Hell | Dunkel | Zweck |
+|---|---|---|---|
+| `--police` | #2F45B5 | #8796FF | Polizei (Indigo, nicht das Regen-Blau) |
+| `--rescue` | #C4162F | #FF5C72 | Rettung (Karminrot; `--bad` bleibt für Notfall/Fehler) |
+| `--adac` | #FFC400 | #FFD43B | ADAC-Luftrettung, immer gefüllt mit dunkler Schrift |
+| `--military` | #5F7A1F | #A8C657 | Militär (Oliv, nicht das Grün von `--good`) |
+
+`--accent` (Gelb) markiert in der Flug-Karte das ausgewählte bzw. nächste Flugzeug nur noch als **Ring**, nie als Füllung – so bleibt es von ADAC-Gelb unterscheidbar. Notfall-Squawk nutzt `--bad` und blinkt. „Tief über uns“ und „Kommt auf uns zu“ nutzen `--warn` und lassen den Kopf aufleuchten.

@@ -85,6 +85,9 @@ cards:
 |---|---|---|
 | `sources` | Liste von Sensoren mit Flugzeugen (FR24, ADS-B) | – (Pflicht) |
 | `radius_km` | Radius des Radars und der Liste | `15` |
+| `radar_fit` | `width`: Radar über die ganze Breite (oben/unten angeschnitten, Flugzeuge dahinter als Pfeil am Rand); `circle`: ganzer Kreis | `width` |
+| `hide` | Gruppen, die beim ersten Start ausgeblendet sind: `line`, `private`, `police`, `rescue`, `military` (danach merkt sich die Karte die Chips) | – |
+| `approach` | „Kommt auf uns zu“: `minutes` (5), `distance_km` (2), `altitude_m` (3000) | – |
 | `latitude`, `longitude` | Mitte des Radars | Standort aus Home Assistant |
 | `airfields` | Flugplätze: `name`, `icao`, `iata`, `latitude`, `longitude`, `runways`, `watch`, `radius_km` (Platzrunde, Standard 4), `ceiling_m` (Höhe der Platzrunde, Standard 900) | – |
 | `airport` | Flughafen für Tafel und Tageswerte, siehe Beispiel | – |
@@ -102,3 +105,13 @@ npm test                 # Rechenlogik prüfen
 npm run build            # dist/ha-flights-card.js erzeugen
 NODE_PATH=$(npm root -g) node test/preview.mjs   # Vorschaubilder mit Beispieldaten
 ```
+
+## Farben und Chips
+
+Über dem Radar sitzen Chips für **Linie, Privat, Polizei, Rettung und Militär** mit der Anzahl im Umkreis; ein Tipp blendet die Gruppe in Radar und Liste aus und wieder ein. Notfälle (Squawk 7700/7600/7500) bleiben immer sichtbar.
+
+Farben je Art: Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Notfall rot blinkend. Das ausgewählte bzw. nächste Flugzeug bekommt einen gelben Ring statt einer gelben Füllung.
+
+## Über dem Dach
+
+Fliegt etwas tief über das Zuhause (`low`) oder zeigt sein Kurs innerhalb der nächsten Minuten direkt auf uns zu (`approach`), leuchtet der Kopf der Karte auf und nennt es: „Kommt auf uns zu: D-EMFT · in etwa 2 Minuten direkt über uns“. Im Radar zeigt eine gestrichelte Linie, wo es vorbeikommt.
