@@ -44,7 +44,7 @@ const REG_KEY = 'ha-flights-card.regulars';
 const HIDE_KEY = 'ha-flights-card.hide';
 const ROUTE_KEY = 'ha-flights-card.routes';
 const OVER_KEY = 'ha-flights-card.over';
-const SELECT_MS = 90000;
+const SELECT_MS = 30000;
 const TRAIL_POINTS = 30;
 // Farbe je Art (siehe docs/design-system.md): Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Notfall --bad
 const KIND_PILL = { emergency: 'bad', police: 'pol', rescue: 'res', adac: 'adac', military: 'mil', other: 'warn' };
@@ -423,6 +423,8 @@ class HaFlightsCard extends HTMLElement {
     } else {
       this._sel = t.dataset.key === this._sel ? null : t.dataset.key;
       this._selAt = Date.now();
+      clearTimeout(this._selT);
+      if (this._sel) this._selT = setTimeout(() => this._queue(), SELECT_MS + 200);
     }
     this._queue();
   }
