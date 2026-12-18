@@ -28,8 +28,8 @@ cards:
       icao: EDXM                 # verbindet die Tafel mit dem Flugplatz oben (Betriebsrichtung)
       departures: sensor.flightradar24_airport_departures
       arrivals: sensor.flightradar24_airport_arrivals
-      on_time: sensor.flightradar24_airport_departures_on_time
-      delayed: sensor.flightradar24_airport_departures_delayed
-      canceled: sensor.flightradar24_airport_departures_canceled
-      delay_average: sensor.flightradar24_airport_departures_delay_average
+      on_time: sensor.flightradar24_departures_on_time
+      delayed: sensor.flightradar24_departures_delayed
+      canceled: sensor.flightradar24_departures_canceled
+      delay_average: sensor.flightradar24_departures_delay_average
       wind_direction: sensor.flightradar24_airport_wind_direction
