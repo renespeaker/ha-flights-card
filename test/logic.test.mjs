@@ -331,3 +331,9 @@ test('Heute über uns: jeder Flug einmal, nur nah und tief genug', () => {
   assert.equal(next.events.length, 1);
   assert.equal(next.day, '2026-12-19');
 });
+
+test('Rufzeichen aus Nörvenich: JOKER = Militär, RESQ = Rettung', () => {
+  const f = { squawk: '', op: '', airline: '', hex: '' };
+  assert.equal(special({ ...f, callsign: 'JOKER75' }).kind, 'military');
+  assert.equal(special({ ...f, callsign: 'RESQ41' }).kind, 'rescue');
+});

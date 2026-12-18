@@ -213,10 +213,12 @@ export const SPECIAL_CODES = {
     'CHX', // Luftrettung (CHRISTOPH)
     'AMB', // Ambulanzflüge, z. B. DRF Luftrettung
     'CHRISTOPH', 'LIFELN', // Christoph-Rufname, Lifeliner-Rettungshubschrauber
+    'RESQ', // SAR-Hubschrauber der Bundeswehr (z. B. RESQ41)
   ],
   military: [
     'GAF', 'GAM', 'GNY', 'DCN', 'PCT', 'OCC', // Luftwaffe/Flugbereitschaft, Heer, Marine, Bundeswehr
     'NAG', 'NATO', 'MMF', // NATO AWACS, Multinational MRTT Fleet
+    'JOKER', // Rufzeichen der Luftwaffe (z. B. Platzrunden in Nörvenich)
     'RCH', 'AIO', 'PAT', 'CNV', 'SPAR', 'SAM', 'VALOR', 'FORTE', 'HOMER', 'JAKE', 'DUKE', // USA
     'RRR', 'RFR', 'ASCOT', // Royal Air Force
     'CFC', 'ASY', // Kanada, Australien
