@@ -38,7 +38,7 @@ import {
   mergeAlbum,
 } from './logic.js';
 
-const VERSION = '0.3.2';
+const VERSION = '0.3.3';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
@@ -121,7 +121,7 @@ h2{margin:0;font-size:11.5px;font-weight:700;letter-spacing:1px;text-transform:u
 button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;background:none;border:0;padding:0}
 
 /* Kopf */
-.head{grid-column:1 / -1;flex-direction:row;align-items:center;gap:22px;padding:18px 24px}
+.head{grid-column:1 / -1;flex-direction:row;align-items:center;gap:22px;padding:18px 14px 18px 24px}
 .badge{width:64px;height:64px;border-radius:16px;display:grid;place-items:center;flex:none;background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--acc-t)}
 .badge .ic{width:38px;height:38px}
 .head[data-level="low"] .badge,.head[data-level="special"] .badge{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
@@ -138,7 +138,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .ttl{font-size:30px;font-weight:800;letter-spacing:-.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sub{font-size:14px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .htxt{min-width:0;flex:1}
-.today{width:470px;flex:none;background:var(--inner);border-radius:10px;padding:8px 14px}
+.today{width:428px;flex:none;/* bündig mit dem Inhalt der rechten Spalte darunter */ background:var(--inner);border-radius:10px;padding:8px 14px}
 .today .hd{min-height:20px}
 .today h2{font-size:11px}
 .stats{display:grid;grid-template-columns:.8fr 1.25fr .8fr 1.15fr;gap:10px;margin-top:6px}
@@ -158,7 +158,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .af line{stroke:var(--border);stroke-width:5;stroke-linecap:round}
 .af circle{fill:none;stroke:var(--border);stroke-width:2}
 .af text{fill:var(--muted);font-size:11px;font-weight:600}
-.af{cursor:pointer}.af .hit{fill:transparent;stroke:none}
+.af .hh{stroke:var(--muted);stroke-width:1.3;fill:none}.af{cursor:pointer}.af .hit{fill:transparent;stroke:none}
 .af.on line{stroke:var(--accent)}.af.on circle:not(.hit){stroke:var(--accent)}.af.on text{fill:var(--text)}
 .trail{fill:none;stroke:var(--muted);stroke-width:2;stroke-dasharray:2 4;opacity:.7;stroke-linecap:round}
 .trail.sel{stroke:var(--text);opacity:1}
@@ -206,6 +206,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .ovr .t{width:44px;font-weight:700}
 .ovr .d{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ovr .a{width:64px;text-align:right;color:var(--muted);white-space:nowrap}.ovr .a.w{width:auto}
+.sub2{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:8px 0 2px}
 .alst{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:4px}.alst div{background:var(--inner);border-radius:10px;padding:6px 10px}.alst b{font-size:18px;font-weight:800;display:block}.alst small{font-size:11.5px;color:var(--muted)}
 .rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
@@ -537,12 +538,15 @@ class HaFlightsCard extends HTMLElement {
     e.head.dataset.kind = ov.level === 'special' && ov.focus && ov.focus.special ? ov.focus.special.kind : '';
     e.ttl.textContent = ov.title;
     const fresh = this._albumNew && Date.now() - this._albumNew.t < 600000 ? this._albumNew.items : null;
-    e.sub.textContent = ov.level === 'normal' && fresh ? `Neu im Album: ${fresh.map((x) => (x.group === 'calls' ? `${x.key} (${x.name})` : x.group === 'fields' ? `Besuch aus ${x.name}` : x.name || x.key)).join(', ')} · ${ov.sub}` : ov.sub;
+    const nm = (x) => (x.group === 'calls' ? `${x.key} (${x.name})` : x.group === 'fields' ? `Besuch aus ${x.name}` : x.name || x.key);
+    // Höchstens zwei Namen; beim ersten Füllen des Albums nur die Zahl
+    const news = !fresh ? '' : fresh.length > 6 ? `${fresh.length} neue Einträge im Album` : `Neu im Album: ${fresh.slice(0, 2).map(nm).join(', ')}${fresh.length > 2 ? ` und ${fresh.length - 2} weitere` : ''}`;
+    e.sub.textContent = ov.level === 'normal' && news ? `${news} · ${ov.sub}` : ov.sub;
     this._renderStats(flights, now);
 
     // Radar
     const count = {};
-    for (const f of all) if (f.km <= radius) count[group(f)] = (count[group(f)] || 0) + 1;
+    for (const f of all) if (f.km <= radius && !f.ground) count[group(f)] = (count[group(f)] || 0) + 1;
     e.chips.innerHTML = GROUPS.map(([g, name]) => `<button class="chip ${g}${this._hide.has(g) ? ' off' : ''}" data-grp="${g}"><i></i>${name}<b>${count[g] || 0}</b></button>`).join('');
     e.rad.innerHTML = this._radar(shown, home, radius, focus) + `<text class="rinfo" x="8" y="464">Umkreis ${fmtNum(radius)} km · aktualisiert ${esc(this._updated(now))}</text>`;
 
@@ -556,7 +560,7 @@ class HaFlightsCard extends HTMLElement {
     const inR = shown.filter((f) => f.km <= radius);
     const list = [...inR.filter((f) => !f.ground), ...inR.filter((f) => f.ground)];
     const lg = this._log;
-    e.lr.innerHTML = `<b>${list.filter((f) => !f.ground).length}</b> in der Luft${lg ? ` · heute <b>${fmtNum(lg.count)}</b> gesehen${lg.lowest ? ` · tiefster ${esc(fmtAlt(lg.lowest.alt))} (${esc(lg.lowest.label)})` : ''}` : ''}`;
+    e.lr.innerHTML = `<b>${list.filter((f) => !f.ground).length}</b> in der Luft${lg ? ` · heute <b>${fmtNum(lg.count)}</b> gesehen${lg.lowest ? ` · am tiefsten über uns ${esc(fmtAlt(lg.lowest.alt))} (${esc(lg.lowest.label)})` : ''}` : ''}`;
     e.rows.innerHTML = list.length
       ? `<table class="num"><colgroup><col style="width:105px"><col style="width:150px"><col><col style="width:112px"><col style="width:88px"><col style="width:92px"></colgroup>
         <tr><th>Flug</th><th>Airline · Typ</th><th>Route</th><th class="r">Höhe</th><th class="r">Tempo</th><th class="r">Entfernung</th></tr>
@@ -596,7 +600,7 @@ class HaFlightsCard extends HTMLElement {
     const rw = field ? runwayInUse(field, flights, wind) : null;
     this._rw = rw;
     this._airField = field;
-    const rwStat = rw ? `<div><b>${esc(rw.name)}</b><small>Bahn · Anflug aus ${esc(compass(rw.heading + 180, true))}</small></div>` : '';
+    const rwStat = rw ? `<div><b>${esc(rw.name)}</b><small>Bahn · Anflug ${esc(compass(rw.heading + 180, true))}</small></div>` : '';
     if (a && (a.on_time || a.delayed || a.canceled)) {
       const on = this._num(a.on_time);
       const late = this._num(a.delayed);
@@ -694,9 +698,15 @@ class HaFlightsCard extends HTMLElement {
             const off = i * 6;
             return `<line x1="${(x - dx + off).toFixed(1)}" y1="${(y - dy).toFixed(1)}" x2="${(x + dx + off).toFixed(1)}" y2="${(y + dy).toFixed(1)}"/>`;
           }).join('')
-        : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/>`;
-      take({ x: x - 14, y: y - 14, w: 28 + (rws.length > 1 ? 6 : 0), h: 28 });
+        : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/><path class="hh" d="M${(x - 2).toFixed(1)} ${(y - 2.6).toFixed(1)}v5.2M${(x + 2).toFixed(1)} ${(y - 2.6).toFixed(1)}v5.2M${(x - 2).toFixed(1)} ${y.toFixed(1)}h4"/>`;
+      const pad = !rws.length;
+      take(pad ? { x: x - 7, y: y - 7, w: 14, h: 14 } : { x: x - 14, y: y - 14, w: 28 + (rws.length > 1 ? 6 : 0), h: 28 });
       const n = parked.get(f.name);
+      // Landeplätze ohne Bahn (Heliports) nur mit Namen, wenn angetippt oder jemand dort steht
+      if (pad && !n && this._selField !== f.name) {
+        afOut += `<g class="af pad" data-field="${esc(f.name)}"><circle class="hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="14"/>${lines}</g>`;
+        continue;
+      }
       const name = n ? `${f.name} · ${n} am Boden` : f.name;
       const w = textW(name, 6.6);
       const spots = [
@@ -845,9 +855,15 @@ class HaFlightsCard extends HTMLElement {
 
   /** „Heute über uns“: die letzten Überflüge mit Uhrzeit, Höhe und Art. */
   _overBox(now) {
-    const ov = this._over && this._over.day === dayKey(now) ? this._over.events : [];
-    const rows = ov.slice(0, 4).map((x) => `<div class="ovr num"><span class="t">${clock(new Date(x.t))}</span><span class="d">${esc(x.label)} <span class="mu">${esc(x.type)}</span></span>${x.kind && KIND_PILL[x.kind] ? `<span class="pill ${KIND_PILL[x.kind]}">${esc({ police: 'Polizei', rescue: 'Rettung', adac: 'ADAC', military: 'Militär', emergency: 'Notfall' }[x.kind] || 'Sonderflug')}</span>` : ''}<span class="a">${esc(fmtAlt(x.alt))}</span></div>`).join('');
-    return `<div class="obox"><div class="hd"><h2>Heute über uns</h2><span class="r num"><b>${ov.length}</b> ${ov.length === 1 ? 'Überflug' : 'Überflüge'}</span></div>${rows || '<div class="mu">Heute ist noch nichts direkt über uns geflogen.</div>'}</div>`;
+    const today = this._over && this._over.day === dayKey(now);
+    const ov = today ? this._over.events : [];
+    const pill = (x) => (x.kind && KIND_PILL[x.kind] ? `<span class="pill ${KIND_PILL[x.kind]}">${esc({ police: 'Polizei', rescue: 'Rettung', adac: 'ADAC', military: 'Militär', emergency: 'Notfall' }[x.kind] || 'Sonderflug')}</span>` : '');
+    const rows = ov.slice(0, 4).map((x) => `<div class="ovr num"><span class="t">${clock(new Date(x.t))}</span><span class="d">${esc(x.label)} <span class="mu">${esc(x.type)}</span></span>${pill(x)}<span class="a">${esc(fmtAlt(x.alt))}</span></div>`).join('');
+    // Freie Zeilen mit den knappsten Vorbeiflügen des Tages füllen
+    const over = new Set(ov.map((x) => x.label));
+    const close = (today ? this._over.close || [] : []).filter((x) => !over.has(x.label)).slice(0, Math.max(0, 5 - Math.min(ov.length, 4)));
+    const near = close.length ? `<div class="sub2">Am nächsten dran</div>${close.map((x) => `<div class="ovr num"><span class="t">${clock(new Date(x.t))}</span><span class="d">${esc(x.label)} <span class="mu">${esc(x.type)}</span></span>${pill(x)}<span class="a w">${esc(fmtKm(x.km))} · ${esc(fmtAlt(x.alt))}</span></div>`).join('')}` : '';
+    return `<div class="obox"><div class="hd"><h2>Heute über uns</h2><span class="r num"><b>${ov.length}</b> ${ov.length === 1 ? 'Überflug' : 'Überflüge'}</span></div>${rows || '<div class="mu">Heute ist noch nichts direkt über uns geflogen.</div>'}${near}</div>`;
   }
 
   /** Album in Home Assistant sichern (je Benutzer, übersteht Browser-Resets), höchstens jede Minute. */
