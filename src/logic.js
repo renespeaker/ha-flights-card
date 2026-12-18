@@ -196,7 +196,7 @@ export const SPECIAL_CODES = {
     'HBT', // Polizei Thüringen (HABICHT)
     'LIB', // Polizei Hamburg (LIBELLE)
     'NRW', // Polizei Nordrhein-Westfalen (HUMMEL)
-    'PIROL', 'BUSSARD', 'EDELWEISS', 'ADEBAR', 'IBIS', 'MERLIN', 'PHOENIX', 'SPERBER', 'PASSAT', 'IKARUS', 'HABICHT', 'LIBELLE', 'HUMMEL',
+    'BPOL', 'PIROL', 'BUSSARD', 'EDELWEISS', 'ADEBAR', 'IBIS', 'MERLIN', 'PHOENIX', 'SPERBER', 'PASSAT', 'IKARUS', 'HABICHT', 'LIBELLE', 'HUMMEL',
   ],
   rescue: [
     'CHX', // Luftrettung (CHRISTOPH)
