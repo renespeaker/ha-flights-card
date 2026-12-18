@@ -831,7 +831,7 @@ const clock = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMin
 const fmtNum = de;
 
 
-const VERSION = '0.3.1';
+const VERSION = '0.3.2';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
@@ -858,14 +858,15 @@ const SHAPES = {
   glider: 'M0-8c.8 0 1.2.8 1.2 1.6v1.6H15v1.6H1.2V8l3 .8v1.6L0 9.6l-4.2.8V8.8l3-.8V-3.2H-15v-1.6h13.8v-1.6C-1.2-7.2-.8-8 0-8z',
   heli: 'M0-6a3 3 0 0 1 3 3v4l-1.2 2V12h1.8v1.6h-7.2V12h1.8V3L-3 1v-4a3 3 0 0 1 3-3zM-11-11l22 22M11-11l-22 22',
 };
-// Schlichte Marker statt Silhouetten (markers: shapes): Dreieck = Flugzeug, Punkt = Kleinflieger/Segler, X = Hubschrauber (Rotor)
+// Schlichte Marker statt Silhouetten (markers: shapes): Dreieck = Flugzeug, Punkt = Kleinflieger/Segler, Rotorkreis mit Heck = Hubschrauber
 const MARKER = {
   jet: '<path class="body" d="M0 -9L6.5 7L0 4L-6.5 7Z"/>',
   prop: '<path class="body" d="M0 -8L5.5 6L0 3.5L-5.5 6Z"/>',
   light: '<circle class="body" r="4.6"/><path class="body" d="M-1.6 -4.2L0 -9L1.6 -4.2Z"/>',
   glider: '<circle class="body" r="4.2"/><path class="body" d="M-1.6 -3.8L0 -8.5L1.6 -3.8Z"/>',
   drone: '<path class="body" d="M0 -7L7 0L0 7L-7 0Z"/><circle class="body" cx="0" cy="-9" r="2"/><circle class="body" cx="9" cy="0" r="2"/><circle class="body" cx="0" cy="9" r="2"/><circle class="body" cx="-9" cy="0" r="2"/>',
-  heli: '<rect class="body" x="-8.5" y="-1.7" width="17" height="3.4" rx="1.7" transform="rotate(45)"/><rect class="body" x="-8.5" y="-1.7" width="17" height="3.4" rx="1.7" transform="rotate(-45)"/><circle class="body" r="3.4"/>',
+  // Rotorkreis mit Heckausleger nach hinten: zeigt wie die Pfeile die Flugrichtung
+  heli: '<circle class="body" r="8" style="fill-opacity:.2;stroke:none"/><circle class="rotor" r="8" style="opacity:1;stroke-width:2"/><circle class="body" r="2.8" style="stroke:none"/><path class="rotor" d="M0 8V13.5M-3 13.5h6" style="opacity:1;stroke-width:2.2;stroke-linecap:round"/>',
 };
 // markers: triangles – schlichte Dreiecke ohne Kerbe
 const MARKER_TRI = { ...MARKER, jet: '<path class="body" d="M0 -9L6 7H-6Z"/>', prop: '<path class="body" d="M0 -7.5L5 6H-5Z"/>' };
@@ -976,7 +977,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .ac.cargo .body{fill:var(--cargo)}
 .ac.drone .body{fill:var(--drone)}
 .ac.sp .rotor{stroke:var(--warn);opacity:1}.ac.em .rotor{stroke:var(--bad);opacity:1}.ac.pol .rotor{stroke:var(--police);opacity:1}
-.ac.res .rotor{stroke:var(--rescue);opacity:1}.ac.adac .rotor{stroke:#B38900;opacity:1}.ac.mil .rotor{stroke:var(--military);opacity:1}
+.ac.res .rotor{stroke:var(--rescue);opacity:1}.ac.gnd .rotor{stroke:var(--muted)}.ac.cargo .rotor{stroke:var(--cargo);opacity:1}.ac.adac .rotor{stroke:#B38900;opacity:1}.ac.mil .rotor{stroke:var(--military);opacity:1}
 .aim{stroke:var(--warn);stroke-width:2;stroke-dasharray:6 4}
 .selring{fill:color-mix(in srgb,var(--accent) 20%,transparent);stroke:var(--accent);stroke-width:2.5}
 .ac.em .selring,.ac.em .edge{animation:blink 1.2s infinite}
