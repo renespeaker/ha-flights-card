@@ -31,6 +31,8 @@ import {
   pathOver,
   routeMemory,
   learnedOver,
+  overLog,
+  dayKey,
 } from './logic.js';
 
 const VERSION = '0.2.0';
@@ -41,6 +43,7 @@ const FIELD_KEY = 'ha-flights-card.fields';
 const REG_KEY = 'ha-flights-card.regulars';
 const HIDE_KEY = 'ha-flights-card.hide';
 const ROUTE_KEY = 'ha-flights-card.routes';
+const OVER_KEY = 'ha-flights-card.over';
 const SELECT_MS = 90000;
 const TRAIL_POINTS = 30;
 // Farbe je Art (siehe docs/design-system.md): Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Notfall --bad
@@ -189,6 +192,12 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .hint.mu{background:var(--inner);color:var(--muted)}
 .ov{margin-left:8px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px;background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
 .ov.near{background:var(--inner);color:var(--muted)}
+.obox{display:flex;flex-direction:column;gap:2px;min-height:0;overflow:hidden}
+.obox .hd{min-height:20px;margin-bottom:2px}
+.ovr{display:flex;align-items:center;gap:10px;height:32px;border-top:1px solid var(--line)}
+.ovr .t{width:44px;font-weight:700}
+.ovr .d{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ovr .a{width:64px;text-align:right;color:var(--muted)}
 .rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
@@ -204,10 +213,18 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 
 /* Nächstes Flugzeug */
 .next{grid-column:3}
-.photo{height:150px;flex:none;border-radius:10px;background:linear-gradient(180deg,#9EC3E6 0%,#D7E7F4 70%,#C9D3DB 100%);position:relative;overflow:hidden}
+.top{display:flex;gap:12px;align-items:center;min-width:0}
+.who{display:flex;flex-direction:column;gap:2px;min-width:0;align-items:flex-start}
+.who b{font-size:26px;font-weight:800;letter-spacing:-.3px;white-space:nowrap}
+.who .mu{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.who .pill{margin-top:4px}
+.photo{height:96px;width:150px;flex:none;cursor:pointer;border-radius:10px;background:linear-gradient(180deg,#9EC3E6 0%,#D7E7F4 70%,#C9D3DB 100%);position:relative;overflow:hidden}
 :host([data-theme="dark"]) .photo{background:linear-gradient(180deg,#2B4660 0%,#43627C 70%,#3A444D 100%)}
 .photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.photo svg{position:absolute;left:50%;top:50%;width:120px;height:120px;transform:translate(-50%,-50%);fill:#F4F6F8;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))}
+.photo.big{position:absolute;left:14px;right:14px;top:48px;bottom:14px;height:auto;z-index:5;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.photo.big img{object-fit:contain;background:#000}
+.photo .zm{position:absolute;right:8px;bottom:8px;width:24px;height:24px;border-radius:6px;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center;font-size:14px}
+.photo svg{position:absolute;left:50%;top:50%;width:76px;height:76px;transform:translate(-50%,-50%);fill:#F4F6F8;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))}
 .photo .rotor{stroke:#F4F6F8;stroke-width:1.6;fill:none}
 .photo .tag{position:absolute;left:10px;bottom:10px;font-size:11px;color:#fff;background:rgba(0,0,0,.45);padding:4px 8px;border-radius:6px}
 .photo .sp{position:absolute;right:10px;top:10px}
@@ -223,11 +240,11 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .route .ln i .ic{transform:rotate(90deg)}
 .route .ap:last-child{text-align:right;margin-left:auto}
 .route .ap.solo{text-align:left;margin-left:0;max-width:none}
-.kv{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.kv div{background:var(--inner);border-radius:10px;padding:8px 12px}
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.kv div{background:var(--inner);border-radius:10px;padding:7px 10px;min-width:0;white-space:nowrap}
 .kv small{display:block;font-size:11.5px;color:var(--muted)}
-.kv b{font-size:18px;font-weight:700}
-.kv b em{font-style:normal;font-size:13px;font-weight:600;color:var(--muted);margin-left:3px}
+.kv b{font-size:16px;font-weight:700}
+.kv b em{font-style:normal;font-size:11.5px;font-weight:600;color:var(--muted);margin-left:3px}
 .none{flex:1;display:grid;place-items:center;color:var(--muted);font-size:14px;text-align:center;background:var(--inner);border-radius:10px}
 .ga{background:var(--inner);border-radius:10px;padding:8px 12px;display:flex;flex-direction:column;gap:6px;margin-top:auto}
 .ga .hd{min-height:18px}
@@ -339,6 +356,7 @@ class HaFlightsCard extends HTMLElement {
     this._flog = this._load(FIELD_KEY) || {};
     this._regs = this._load(REG_KEY) || {};
     this._routes = this._load(ROUTE_KEY);
+    this._over = this._load(OVER_KEY);
     this._hide = new Set(this._load(HIDE_KEY) || this._config.hide || []);
     root.addEventListener('click', (ev) => this._onClick(ev));
     this._timers = [setInterval(() => this._queue(), 30000)];
@@ -387,9 +405,14 @@ class HaFlightsCard extends HTMLElement {
   }
 
   _onClick(ev) {
-    const t = ev.target.closest('[data-key],[data-tab],[data-grp]');
+    const t = ev.target.closest('[data-key],[data-tab],[data-grp],[data-zoom]');
     if (!t) return;
-    if (t.dataset.grp) {
+    if (t.dataset.zoom) {
+      // Foto groß über der Karte „Am nächsten“; nach 20 s oder per Tipp wieder klein
+      this._zoom = !this._zoom;
+      clearTimeout(this._zoomT);
+      if (this._zoom) this._zoomT = setTimeout(() => ((this._zoom = false), this._queue()), 20000);
+    } else if (t.dataset.grp) {
       const g = t.dataset.grp;
       if (this._hide.has(g)) this._hide.delete(g);
       else this._hide.add(g);
@@ -465,6 +488,8 @@ class HaFlightsCard extends HTMLElement {
       }
       this._save(FIELD_KEY, this._flog);
       this._save(REG_KEY, this._regs);
+      this._over = overLog(this._over, flights, now, c.over_log);
+      this._save(OVER_KEY, this._over);
       if (c.airport && c.airport.code) {
         this._routes = routeMemory(this._routes, flights, c.airport.code);
         this._save(ROUTE_KEY, this._routes);
@@ -760,8 +785,8 @@ class HaFlightsCard extends HTMLElement {
       ? `<img src="${esc(f.photo)}" alt="" referrerpolicy="no-referrer"><span class="tag">Foto: Flightradar24</span>`
       : `<svg viewBox="-16 -16 32 32">${shapeSvg(f.shape, 'body')}</svg>`;
     return `<div class="hd"><h2>${sel ? 'Ausgewählt' : f.ground ? 'Am Boden' : 'Am nächsten'}</h2><span class="r"><span class="pill acc num">${esc(fmtKm(f.km))}</span></span></div>
-      <div class="photo">${photo}${f.special ? `<span class="pill sp ${KIND_PILL[f.special.kind] || 'warn'}">${esc(f.special.text)}</span>` : ''}</div>
-      <div class="fl"><b>${esc(f.label)}</b><span class="mu">${esc([f.airline || (/^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.model || f.code, f.reg !== f.label ? f.reg : ''].filter(Boolean).join(' · '))}</span></div>
+      <div class="top"><div class="photo${this._zoom ? ' big' : ''}" data-zoom="1">${photo}${f.photo && this._config.photos !== false ? `<span class="zm">${this._zoom ? '×' : '⤢'}</span>` : ''}</div>
+        <div class="who"><b>${esc(f.label)}</b><span class="mu">${esc([f.airline || (/^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.model || f.code].filter(Boolean).join(' · '))}</span><span class="mu">${esc(f.reg && f.reg !== f.label ? f.reg : '')}</span>${f.special ? `<span class="pill ${KIND_PILL[f.special.kind] || 'warn'}">${esc(f.special.text)}</span>` : ''}</div></div>
       ${hasRoute
         ? `<div class="route"><div class="ap"><b>${esc(code(f.from) || '–')}</b><small>${esc([name(f.from), dep ? clock(dep) : ''].filter(Boolean).join(' · '))}</small></div><div class="ln"><i style="left:${Math.round(span * 100)}%">${svg(PLANE)}</i></div><div class="ap"><b>${esc(code(f.to) || '–')}</b><small>${esc([name(f.to), arr ? `an ${clock(arr)}` : ''].filter(Boolean).join(' · '))}</small></div></div>`
         : `<div class="route"><div class="ap solo"><b>${esc(routeText(f, this._fieldIndex()) || 'Ohne Flugplan')}</b><small>${esc(f.ground ? 'am Boden' : 'Privat- oder Sonderflug')}</small></div></div>`}
@@ -770,7 +795,14 @@ class HaFlightsCard extends HTMLElement {
         <div><small>Tempo</small><b>${f.kmh === null ? '–' : `${fmtNum(f.kmh)}<em>km/h</em>`}</b></div>
         <div><small>${f.vs === null || Math.abs(f.vs) < 1 ? 'Steigrate' : f.vs < 0 ? 'Sinkt' : 'Steigt'}</small><b>${f.vs === null ? '–' : `${f.vs > 0 ? '+' : ''}${fmtNum(f.vs, Math.abs(f.vs) < 10 ? 1 : 0)}<em>m/s</em>`}</b></div>
         ${dep ? `<div><small>Abflug</small><b>${clock(dep)}${late >= 5 ? `<em>+${late} min</em>` : ''}</b></div>` : `<div><small>Kurs</small><b>${f.track === null ? '–' : `${Math.round(f.track)}°`}</b></div>`}
-      </div>${field}`;
+      </div>${this._overBox(now)}${field}`;
+  }
+
+  /** „Heute über uns“: die letzten Überflüge mit Uhrzeit, Höhe und Art. */
+  _overBox(now) {
+    const ov = this._over && this._over.day === dayKey(now) ? this._over.events : [];
+    const rows = ov.slice(0, 4).map((x) => `<div class="ovr num"><span class="t">${clock(new Date(x.t))}</span><span class="d">${esc(x.label)} <span class="mu">${esc(x.type)}</span></span>${x.kind && KIND_PILL[x.kind] ? `<span class="pill ${KIND_PILL[x.kind]}">${esc({ police: 'Polizei', rescue: 'Rettung', adac: 'ADAC', military: 'Militär', emergency: 'Notfall' }[x.kind] || 'Sonderflug')}</span>` : ''}<span class="a">${esc(fmtAlt(x.alt))}</span></div>`).join('');
+    return `<div class="obox"><div class="hd"><h2>Heute über uns</h2><span class="r num"><b>${ov.length}</b> ${ov.length === 1 ? 'Überflug' : 'Überflüge'}</span></div>${rows || '<div class="mu">Heute ist noch nichts direkt über uns geflogen.</div>'}</div>`;
   }
 
   _fieldBox(field, now) {

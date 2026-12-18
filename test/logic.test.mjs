@@ -17,6 +17,7 @@ import {
   pathOver,
   routeMemory,
   learnedOver,
+  overLog,
   hiddenBy,
   overview,
   airfields,
@@ -316,4 +317,17 @@ test('Route-Vorhersage: Bahnrichtung und gelernte Strecken', () => {
   assert.deepEqual(mem.dep.PMI, { seen: 4, near: 3 });
   assert.ok(learnedOver(mem, 'departures', 'pmi'));
   assert.equal(learnedOver(mem, 'arrivals', 'PMI'), null);
+});
+
+test('Heute über uns: jeder Flug einmal, nur nah und tief genug', () => {
+  const now = new Date('2026-12-18T20:00:00+01:00');
+  const a = { key: 'a', label: 'D-EABC', model: 'Cessna 172', ground: false, altM: 400, km: 0.8, special: null };
+  const b = { key: 'b', label: 'LH1', model: 'A320', ground: false, altM: 9000, km: 0.5, special: null };
+  let s = overLog(null, [a, b], now);
+  s = overLog(s, [a], now);
+  assert.equal(s.events.length, 1);
+  assert.equal(s.events[0].label, 'D-EABC');
+  const next = overLog(s, [a], new Date('2026-12-19T08:00:00+01:00'));
+  assert.equal(next.events.length, 1);
+  assert.equal(next.day, '2026-12-19');
 });

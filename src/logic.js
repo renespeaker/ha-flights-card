@@ -572,6 +572,24 @@ export function learnedOver(mem, kind, code) {
 }
 
 /**
+ * Logbuch „Heute über uns“: jeder Flug, der näher als km am Zuhause und tiefer als maxM vorbeikam, einmal am Tag.
+ * state: { day, keys: {key: true}, events: [{t, label, type, alt, km, kind}] } – neueste zuerst, höchstens 30.
+ */
+export function overLog(state, flights, now, opt = {}) {
+  const day = dayKey(now);
+  const s = state && state.day === day ? { ...state, keys: { ...state.keys }, events: [...state.events] } : { day, keys: {}, events: [] };
+  const km = opt.distance_km ?? 1.5;
+  const maxM = opt.altitude_m ?? 3000;
+  for (const f of flights) {
+    if (f.ground || f.altM === null || f.altM > maxM || f.km > km || s.keys[f.key]) continue;
+    s.keys[f.key] = true;
+    s.events.unshift({ t: now.getTime(), label: f.label, type: f.model || f.code || '', alt: f.altM, km: f.km, kind: f.special ? f.special.kind : '' });
+  }
+  s.events = s.events.slice(0, 30);
+  return s;
+}
+
+/**
  * Logbuch eines beobachteten Flugplatzes fortschreiben.
  * state: { day, seen: {key: {ground, alt, t}}, events: [{t, kind, label, type}], starts, landings }
  * Ein Start ist ein Wechsel von Boden/sehr tief zu steigend in der Luft, eine Landung umgekehrt

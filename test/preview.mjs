@@ -112,6 +112,13 @@ for (const [file, dark] of shots) {
     <script>
     localStorage.setItem('ha-flights-card.fields', ${JSON.stringify(JSON.stringify(FIELD_LOG))});
     localStorage.setItem('ha-flights-card.routes', ${JSON.stringify(JSON.stringify({ dep: { IST: { seen: 6, near: 5 }, AYT: { seen: 4, near: 3 } }, arr: {}, keys: {} }))});
+    localStorage.setItem('ha-flights-card.over', ${JSON.stringify(JSON.stringify({ day: '2026-12-18', keys: {}, events: [
+      { t: t('19:58'), label: 'CHX3', type: 'Airbus H135', alt: 420, km: 0.6, kind: 'rescue' },
+      { t: t('19:31'), label: 'EW9751', type: 'Airbus A319', alt: 1150, km: 1.1, kind: '' },
+      { t: t('18:47'), label: 'D-EMFT', type: 'Cessna 172', alt: 350, km: 0.4, kind: '' },
+      { t: t('17:12'), label: 'PIROL21', type: 'Airbus H135', alt: 300, km: 0.9, kind: 'police' },
+      { t: t('16:40'), label: 'FR1542', type: 'Boeing 737-800', alt: 1600, km: 1.3, kind: '' },
+    ] }))});
     localStorage.setItem('ha-flights-card.log', ${JSON.stringify(JSON.stringify(DAY_LOG))});
     </script><script>${card}</script><script>
     const el = document.createElement('ha-flights-card');
