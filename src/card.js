@@ -506,7 +506,7 @@ class HaFlightsCard extends HTMLElement {
       this._save(FIELD_KEY, this._flog);
       this._save(REG_KEY, this._regs);
       this._over = overLog(this._over, flights, now, c.over_log);
-      const al = album(this._album, flights.filter((f) => f.km <= radius), now);
+      const al = album(this._album, flights.filter((f) => f.km <= radius), now, Number(c.album_log) || 2000);
       this._album = al.state;
       this._save(ALBUM_KEY, this._album);
       if (al.added.length) {

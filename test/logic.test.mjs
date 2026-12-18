@@ -343,15 +343,19 @@ test('Rufzeichen aus Nörvenich: JOKER = Militär, RESQ = Rettung', () => {
 
 test('Sammelalbum: neue Funde, jeder Flug einmal am Tag, Zusammenführen', () => {
   const now = new Date('2026-12-18T12:00:00+01:00');
-  const j = { key: 'j', callsign: 'JOKER75', op: '', airline: '', code: 'EUFI', model: 'Eurofighter', special: { kind: 'military', text: 'Militär' } };
+  const j = { key: 'j', label: 'JOKER75', callsign: 'JOKER75', op: '', airline: '', code: 'EUFI', model: 'Eurofighter', special: { kind: 'military', text: 'Militär' } };
   const e = { key: 'e', callsign: 'EWG582', op: 'EWG', airline: 'Eurowings', code: 'A320', model: 'Airbus A320', special: null };
   let r = album(null, [j, e], now);
   assert.deepEqual(r.added.map((x) => x.key).sort(), ['A320', 'EUFI', 'EWG', 'JOKER']);
   r = album(r.state, [j], now);
   assert.equal(r.added.length, 0);
   assert.equal(r.state.calls.JOKER.count, 1);
-  r = album(r.state, [{ ...j, key: 'j2', callsign: 'JOKER76' }], now);
+  r = album(r.state, [{ ...j, key: 'j2', label: 'JOKER76', callsign: 'JOKER76' }], now);
   assert.equal(r.state.calls.JOKER.count, 2);
   const m = mergeAlbum(r.state, { types: { B738: { name: 'Boeing 737-800', first: 1, last: 2, count: 5 } } });
   assert.ok(m.types.B738 && m.types.A320);
+  assert.equal(r.state.log.length, 3);
+  assert.deepEqual(r.state.log[0].slice(1), ['JOKER76', 'EUFI', 'JOKER']);
+  assert.equal(r.state.log[0][0], Math.round(now.getTime() / 1000));
+  assert.equal(album(r.state, [{ ...e, key: 'x' }], now, 2).state.log.length, 2);
 });

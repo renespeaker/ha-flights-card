@@ -139,3 +139,5 @@ Einstellbar über `route_forecast: { max_km: 25, over_km: 1.5, near_km: 3 }`.
 Im Tab „Album“ sammelt die Karte alles, was sie je im Umkreis gesehen hat: Flugzeugtypen, Airlines und besondere Rufzeichen (JOKER, PIROL, CHRISTOPH …), jeweils mit Datum des ersten Funds und Anzahl. Neue Funde stehen ein paar Minuten lang im Kopf („Neu im Album: A400M“).
 
 Gespeichert wird das Album in Home Assistant bei deinem Benutzer (`frontend/set_user_data`, Datei `.storage/frontend.user_data_…`). Es übersteht damit Browser-Resets, ist auf allen Geräten mit demselben Benutzer gleich und steckt in jedem normalen Home-Assistant-Backup. Mit `album_storage: browser` bleibt es nur im Browser.
+
+Zusätzlich speichert das Album jede einzelne Sichtung mit Datum und Uhrzeit (Kennung, Typ, Airline bzw. Rufzeichen-Familie) – angezeigt wird diese Liste nicht. Behalten werden die letzten 2000 Sichtungen (`album_log`, bei rund 100 Flügen am Tag gut zwei bis drei Wochen, etwa 70 KB); erster Fund, letzter Fund und Anzahl je Eintrag bleiben für immer.

@@ -598,9 +598,11 @@ function overLog(state, flights, now, opt = {}) {
  * Sammelalbum: jeder Typ, jede Airline und jedes besondere Rufzeichen, das die Karte je im Umkreis gesehen hat.
  * state: { types: {CODE: e}, ops: {ICAO: e}, calls: {WORT: e}, seen: {day, keys: {flugKey: true}} }
  * mit e = { name, first, last, count }; count zählt jeden Flug einmal am Tag.
+ * Dazu log: jede Sichtung mit Zeit (Unix-Sekunden), Kennung, Typ und Betreiber/Rufzeichen-Familie,
+ * neueste zuerst, höchstens maxLog Einträge (Standard 2000, etwa zwei bis drei Wochen).
  * Gibt { state, added: [{ group, key, name }] } zurück, added = neu ins Album gekommen.
  */
-function album(state, flights, now) {
+function album(state, flights, now, maxLog = 2000) {
   const day = dayKey(now);
   const t = now.getTime();
   const s = {
@@ -608,8 +610,10 @@ function album(state, flights, now) {
     ops: { ...((state && state.ops) || {}) },
     calls: { ...((state && state.calls) || {}) },
     seen: state && state.seen && state.seen.day === day ? { day, keys: { ...state.seen.keys } } : { day, keys: {} },
+    log: [...((state && state.log) || [])],
   };
   const added = [];
+  const fresh = [];
   const put = (group, key, name) => {
     if (!key) return;
     const e = s[group][key];
@@ -628,7 +632,9 @@ function album(state, flights, now) {
       const fam = cs.replace(/\d+[A-Z]?$/, '') || f.op;
       put('calls', fam, f.special.text);
     } else if (f.op && f.airline) put('ops', f.op.toUpperCase(), f.airline);
+    fresh.push([Math.round(t / 1000), f.reg || f.label || '', f.code || '', f.special && f.special.kind !== 'emergency' ? cs.replace(/\d+[A-Z]?$/, '') : f.op || '']);
   }
+  s.log = [...fresh.reverse(), ...s.log].slice(0, maxLog);
   return { state: s, added };
 }
 
@@ -636,7 +642,18 @@ function album(state, flights, now) {
 function mergeAlbum(a, b) {
   if (!a) return b || null;
   if (!b) return a;
-  const out = { seen: a.seen };
+  // Sichtungen beider Seiten vereinen (gleiche Zeit + Kennung nur einmal), neueste zuerst
+  const seenLog = new Set();
+  const log = [...(a.log || []), ...(b.log || [])]
+    .filter((x) => {
+      const k = `${x[0]}|${x[1]}`;
+      if (seenLog.has(k)) return false;
+      seenLog.add(k);
+      return true;
+    })
+    .sort((x, y) => y[0] - x[0])
+    .slice(0, Math.max((a.log || []).length, (b.log || []).length, 2000));
+  const out = { seen: a.seen, log };
   for (const g of ['types', 'ops', 'calls']) {
     out[g] = { ...(b[g] || {}) };
     for (const [k, e] of Object.entries(a[g] || {})) {
@@ -1268,7 +1285,7 @@ class HaFlightsCard extends HTMLElement {
       this._save(FIELD_KEY, this._flog);
       this._save(REG_KEY, this._regs);
       this._over = overLog(this._over, flights, now, c.over_log);
-      const al = album(this._album, flights.filter((f) => f.km <= radius), now);
+      const al = album(this._album, flights.filter((f) => f.km <= radius), now, Number(c.album_log) || 2000);
       this._album = al.state;
       this._save(ALBUM_KEY, this._album);
       if (al.added.length) {
