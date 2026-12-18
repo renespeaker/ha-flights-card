@@ -143,8 +143,25 @@ export function flightsFromState(st, source) {
 // ---------- Was für ein Flugzeug? ----------
 
 const HELI = /^(EC\d{2,3}|H1[2-7]\d|B(K|O)1\d{2}|AS\d{2,3}|A1(09|19|39|69)|AW\d{3}|R(22|44|66)|S(70|76|92)|UH\d+|CH\d+|NH90|TIGR|EH10|B(06|07|412|429|505)|H60|MI\d+)$/;
-const PROP = /^(AT[4-7]\d|DH8[A-D]|F50|SF34|D328|JS\d\d|C130|C30J|A400|E120|L410|P180|PC12|BE20|BE9L|B350|DHC6|SW4)$/;
-const LIGHT = /^(C1[5-9]\d|C2[0-1]\d|PA\d{2}|P28[A-Z]?|P32R|DA[24]\d|DR40|TB\d{1,2}|SR2[02]|M20[A-Z]?|BE3[0-6]|PC6|C42|CT[LS]?S?|D140|R2\d{2}|ROBI|AC11|ECHO|DV20|GLAS|ULAC|FK9|EV97|A210|AAT3|BR\d{2}|SIRA|P92|PIVI|ZLIN|Z42)$/;
+const PROP = /^(C42[15]|C340|C310|PA31|PA34|PA44|DA42|DA62|BE58|BE55|P68|AT[4-7]\d|DH8[A-D]|F50|SF34|D328|JS\d\d|C130|C30J|A400|E120|L410|P180|PC12|BE20|BE9L|B350|DHC6|SW4)$/;
+// Kleinflugzeuge und Ultraleichte (ICAO-Typenkürzel). Grundstock: Renés Liste aus dem Flugradar, ergänzt.
+export const LIGHT_TYPES = [
+  // aus Renés Liste
+  'FK9', 'FK12', 'FK14', 'FK70', 'C42', 'ULAC', 'BREZ', 'FA01', 'FA04', 'FDCT', 'AP22', 'A22', 'AP32', 'A225', 'BCS1', 'BCS3', 'EV97', 'WT9',
+  'B23', 'BR23', 'B23E', 'NG5', 'NG6', 'TL20', 'TL30', 'STRE', 'SVNH', 'VNTR', 'ECHO', 'GOLF', 'SIRA', 'PIVI', 'PIAT', 'PISI', 'J600', 'KP5',
+  'SD4', 'NNJA', 'SKRA', 'SKYR', 'CH60', 'CH65', 'CH75', 'SAVG', 'BRAV', 'P06T', 'P208', 'SHRK', 'RS12', 'RS20', 'RS21', 'SAKO', 'VTRA',
+  'COY2', 'CRER', 'FOX', 'EFOX', 'G70', 'D18', 'VL3', 'PIPA',
+  // ergänzt: weitere Ultraleichte
+  'CRUZ', 'PS28', 'ZEPH', 'DYNA', 'SINU', 'VIRU', 'PNR2', 'PNR3', 'PNR4', 'TL96', 'TL2K', 'FK11', 'FK13', 'IR23', 'AVID', 'M10', 'B600',
+  'P92', 'P96', 'P2002', 'P212', 'SUPX', 'SPTC', 'MCR1', 'MCR4', 'DR10', 'LSA', 'ALPI', 'SKCT', 'AT3', 'AT4', 'AAT3', 'PULR', 'GLAS', 'TAMP',
+  // ergänzt: einmotorige Kleinflugzeuge der Allgemeinen Luftfahrt
+  'C150', 'C152', 'C162', 'C170', 'C172', 'C177', 'C180', 'C182', 'C185', 'C206', 'C207', 'C210', 'P28A', 'P28B', 'P28R', 'P28T', 'P32R',
+  'PA18', 'PA20', 'PA22', 'PA24', 'PA28', 'PA32', 'PA38', 'PA46', 'DA20', 'DA40', 'DV20', 'DR40', 'DR22', 'DR30', 'R200', 'R300', 'TB9',
+  'TB10', 'TB20', 'TB21', 'SR20', 'SR22', 'S22T', 'M20P', 'M20T', 'BE33', 'BE35', 'BE36', 'BL8', 'CH7A', 'CH7B', 'J3', 'PC6', 'AA5', 'AC11',
+  'ROBI', 'Z42', 'Z43', 'Z242', 'ZLIN', 'D140', 'D150', 'GA8', 'AQUI', 'G115', 'GROB', 'E400', 'EXTR', 'EA30', 'EA50', 'YK52', 'CAP2', 'CP10',
+];
+const LIGHT_SET = new Set(LIGHT_TYPES);
+const LIGHT = /^(C1[5-9]\d|C2[01]\d|PA\d{2}|P28[A-Z]?|DA[24]\d|DR\d{2}|TB\d{1,2}|SR2\d|M20[A-Z]?|BE3\d|FK\d+|TL\d+|CH\d{2}|RS\d{2})$/;
 const GLIDER = /^(DG\d+|ASK\d+|ASW\d+|ASG\d+|LS\d|DISC|DUO|ARCP|VENT|NIMB|GLID|G10\d|G103|SZD\d+|ANTA)$/;
 
 /** Silhouette: heli, glider, light (Kleinflugzeug, UL), prop (Turboprop) oder jet. */
@@ -153,7 +170,7 @@ export function silhouette(f) {
   const reg = f.reg;
   if (/heli/i.test(f.category) || HELI.test(c) || /^D-H/.test(reg)) return 'heli';
   if (GLIDER.test(c) || /^D-(\d|K)/.test(reg)) return 'glider';
-  if (LIGHT.test(c) || /^D-[EM]/.test(reg)) return 'light';
+  if (LIGHT_SET.has(c) || LIGHT.test(c) || /^D-[EM]/.test(reg)) return 'light';
   if (PROP.test(c) || /^D-[CIG]/.test(reg)) return 'prop';
   return 'jet';
 }
@@ -399,6 +416,36 @@ export function dayLog(state, flights, now, near = 3) {
     }
   }
   return s;
+}
+
+/**
+ * Stammgäste eines Flugplatzes: welche Maschinen an wie vielen verschiedenen Tagen dort gesehen wurden.
+ * state: { reg: { days: ['2026-12-18', …], type, last } } – bleibt über Tage erhalten, höchstens 300 Einträge.
+ */
+export function regulars(state, flights, field, now) {
+  const s = { ...(state || {}) };
+  const day = dayKey(now);
+  for (const f of flights) {
+    if (!atField(f, field)) continue;
+    const k = f.reg || f.label;
+    if (!k) continue;
+    const r = s[k] ? { ...s[k], days: [...s[k].days] } : { days: [], type: f.model || f.code || '' };
+    if (!r.days.includes(day)) r.days = [...r.days, day].slice(-30);
+    r.last = now.getTime();
+    if (!r.type) r.type = f.model || f.code || '';
+    s[k] = r;
+  }
+  const keys = Object.keys(s);
+  if (keys.length > 300) keys.sort((a, b) => s[a].last - s[b].last).slice(0, keys.length - 300).forEach((k) => delete s[k]);
+  return s;
+}
+
+/** Stammgast: an mindestens `min` verschiedenen Tagen gesehen, oder in der eigenen Liste known_aircraft. */
+export function isRegular(reg, state, known = {}, min = 3) {
+  if (!reg) return null;
+  if (known[reg]) return known[reg];
+  const r = state && state[reg];
+  return r && r.days.length >= min ? 'Stammgast' : null;
 }
 
 export function dayKey(d) {

@@ -19,6 +19,8 @@ import {
   fmtNum,
   clock,
   specialCodes,
+  regulars,
+  isRegular,
 } from './logic.js';
 
 const VERSION = '0.1.0';
@@ -26,6 +28,7 @@ const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
 const FIELD_KEY = 'ha-flights-card.fields';
+const REG_KEY = 'ha-flights-card.regulars';
 const SELECT_MS = 90000;
 const TRAIL_POINTS = 30;
 
@@ -196,6 +199,8 @@ class HaFlightsCard extends HTMLElement {
     if (config.airfields !== undefined && !Array.isArray(config.airfields)) throw new Error('ha-flights-card: "airfields" muss eine Liste sein');
     this._config = { theme: 'light', radius_km: 15, ...config, sources: sources.map((s) => (typeof s === 'string' ? { entity: s } : s)) };
     this._fields = airfields(this._config.airfields);
+    const ka = this._config.known_aircraft || [];
+    this._known = Array.isArray(ka) ? Object.fromEntries(ka.map((k) => (typeof k === 'string' ? [k.toUpperCase(), 'bekannt'] : [String(k.reg || '').toUpperCase(), k.name || 'bekannt']))) : Object.fromEntries(Object.entries(ka).map(([k, v]) => [k.toUpperCase(), v || 'bekannt']));
     const sc = this._config.special_codes || {};
     this._codes = specialCodes({ ...sc, military: [...(sc.military || []), ...(this._config.military_callsigns || [])] });
     this._teardown();
@@ -254,6 +259,7 @@ class HaFlightsCard extends HTMLElement {
     this._trails = new Map();
     this._log = this._load(LOG_KEY);
     this._flog = this._load(FIELD_KEY) || {};
+    this._regs = this._load(REG_KEY) || {};
     root.addEventListener('click', (ev) => this._onClick(ev));
     this._timers = [setInterval(() => this._queue(), 30000)];
     if (typeof ResizeObserver !== 'undefined') {
@@ -369,6 +375,8 @@ class HaFlightsCard extends HTMLElement {
       this._save(LOG_KEY, this._log);
       for (const fd of this._fields.filter((x) => x.watch)) this._flog[fd.name] = fieldLog(this._flog[fd.name], flights, fd, now);
       this._save(FIELD_KEY, this._flog);
+      for (const fd of this._fields.filter((x) => x.watch)) this._regs = regulars(this._regs, flights, fd, now);
+      this._save(REG_KEY, this._regs);
       this._fresh = false;
     }
 
@@ -396,7 +404,7 @@ class HaFlightsCard extends HTMLElement {
     e.rows.innerHTML = list.length
       ? `<table class="num"><colgroup><col style="width:110px"><col style="width:180px"><col><col style="width:112px"><col style="width:88px"><col style="width:92px"></colgroup>
         <tr><th>Flug</th><th>Airline · Typ</th><th>Route</th><th class="r">Höhe</th><th class="r">Tempo</th><th class="r">Entfernung</th></tr>
-        ${list.slice(0, 5).map((f) => `<tr data-key="${esc(f.key)}" class="${focus && f.key === focus.key ? 'sel' : ''}"><td><b>${esc(f.label)}</b></td><td>${esc([f.airline || (f.reg && /^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.code || f.model].filter(Boolean).join(' · '))}</td><td>${esc(routeText(f, this._fieldIndex()) || (f.ground ? 'am Boden' : ''))}${f.special ? `<span class="pill ${f.special.kind === 'emergency' ? 'bad' : 'warn'}">${esc(f.special.text)}</span>` : ''}</td><td class="r">${f.ground ? 'Boden' : `${esc(fmtAlt(f.altM))} <span class="tr">${trend(f)}</span>`}</td><td class="r">${esc(fmtKmh(f.kmh))}</td><td class="r"><b>${esc(fmtKm(f.km))}</b></td></tr>`).join('')}</table>`
+        ${list.slice(0, 5).map((f) => `<tr data-key="${esc(f.key)}" class="${focus && f.key === focus.key ? 'sel' : ''}"><td><b>${esc(f.label)}</b></td><td>${esc([f.airline || (f.reg && /^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.code || f.model].filter(Boolean).join(' · '))}</td><td>${esc(routeText(f, this._fieldIndex()) || (f.ground ? 'am Boden' : ''))}${f.special ? `<span class="pill ${f.special.kind === 'emergency' ? 'bad' : 'warn'}">${esc(f.special.text)}</span>` : this._regular(f) ? `<span class="pill">${esc(this._regular(f))}</span>` : ''}</td><td class="r">${f.ground ? 'Boden' : `${esc(fmtAlt(f.altM))} <span class="tr">${trend(f)}</span>`}</td><td class="r">${esc(fmtKmh(f.kmh))}</td><td class="r"><b>${esc(fmtKm(f.km))}</b></td></tr>`).join('')}</table>`
       : `<div class="nolist">Gerade ist im Umkreis von ${fmtNum(radius)} km nichts unterwegs.</div>`;
 
     // Tafel oder Logbuch
@@ -407,6 +415,10 @@ class HaFlightsCard extends HTMLElement {
     const ts = this._config.sources.map((s) => this._hass.states[s.entity]).filter(Boolean).map((st) => new Date(st.last_updated).getTime()).filter(Number.isFinite);
     const t = ts.length ? new Date(Math.max(...ts)) : now;
     return `${clock(t)}:${String(t.getSeconds()).padStart(2, '0')}`;
+  }
+
+  _regular(f) {
+    return isRegular(f.reg || f.label, this._regs, this._known);
   }
 
   _fieldIndex() {
@@ -552,7 +564,7 @@ class HaFlightsCard extends HTMLElement {
     const last = lg && lg.events ? lg.events.filter((x) => !inAir.has(x.label)).slice(0, Math.max(0, 2 - air.length)) : [];
     const lastStart = lg && lg.events ? lg.events.find((x) => x.kind === 'start') : null;
     const chips = [
-      ...air.map((f) => `<span class="pill acc">${esc([f.reg || f.label, f.model || f.code, f.altM !== null && f.altM < 150 ? 'startet' : 'in der Luft'].filter(Boolean).join(' · '))}</span>`),
+      ...air.map((f) => `<span class="pill acc">${esc([f.reg || f.label, this._regular(f) || f.model || f.code, f.altM !== null && f.altM < 150 ? 'startet' : 'in der Luft'].filter(Boolean).join(' · '))}</span>`),
       ...last.map((x) => `<span class="pill">${esc([x.label, x.type, `${x.kind === 'start' ? 'gestartet' : 'gelandet'} ${clock(new Date(x.t))}`].filter(Boolean).join(' · '))}</span>`),
     ];
     return `<div class="ga"><div class="hd"><h2>Flugplatz ${esc(field.name)}</h2><span class="r num">${lastStart ? `letzter Start <b>${clock(new Date(lastStart.t))}</b> · ` : ''}heute <b>${lg ? lg.starts : 0}</b> Starts</span></div>

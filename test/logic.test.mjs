@@ -200,3 +200,16 @@ test('Formate', () => {
   assert.equal(fmtKm(4.23), '4,2 km');
   assert.equal(fmtKm(null), '–');
 });
+
+test('Ultraleichte aus Renés Liste und Stammgäste', async () => {
+  const { regulars, isRegular, silhouette: sil } = await import('../src/logic.js');
+  for (const c of ['FK9', 'SAVG', 'C42', 'VL3', 'PIPA', 'BR23']) assert.equal(sil(normalize({ lat: 1, lon: 1, aircraft_code: c })), 'light', c);
+  assert.equal(sil(normalize({ lat: 1, lon: 1, aircraft_code: 'C425' })), 'prop');
+  const f = () => enrich([normalize({ hex: 'd1', r: 'D-MABC', t: 'C42', lat: 51.0, lon: 10.1, alt_baro: 1000 })], HOME);
+  let s = null;
+  for (const d of ['2026-12-01', '2026-12-05', '2026-12-05', '2026-12-09']) s = regulars(s, f(), FIELD, new Date(`${d}T12:00:00+01:00`));
+  assert.equal(s['D-MABC'].days.length, 3);
+  assert.equal(isRegular('D-MABC', s), 'Stammgast');
+  assert.equal(isRegular('D-EXYZ', s), null);
+  assert.equal(isRegular('D-EXYZ', s, { 'D-EXYZ': 'Vereinsflieger' }), 'Vereinsflieger');
+});

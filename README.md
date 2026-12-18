@@ -19,7 +19,9 @@ Die Karte hat dasselbe Aussehen wie die anderen Wall-Panel-Karten (`ha-cam-card`
 - **Im Umkreis:** alle Flugzeuge nach Entfernung, dazu wie viele heute insgesamt vorbeikamen und der tiefste Überflug.
 - **Abflug- und Ankunftstafel** des Flughafens mit Verspätungen und Gate. Ohne Flughafen steht dort das Logbuch des Flugplatzes.
 
-Das Logbuch merkt sich das Panel selbst (im Browser-Speicher), es beginnt jeden Tag neu.
+Das Logbuch merkt sich das Panel selbst (im Browser-Speicher), es beginnt jeden Tag neu. Außerdem lernt die Karte die **Stammgäste** eines beobachteten Flugplatzes: Eine Maschine, die an mindestens drei verschiedenen Tagen dort unterwegs war, ist als „Stammgast“ markiert.
+
+Kleinflugzeuge und Ultraleichte erkennt die Karte am ICAO-Typenkürzel (FK9, C42, WT9, Savage, Bristell …, Liste in `src/logic.js`) oder am Kennzeichen (D-E…, D-M…).
 
 ## Datenquellen
 
@@ -86,6 +88,7 @@ cards:
 | `latitude`, `longitude` | Mitte des Radars | Standort aus Home Assistant |
 | `airfields` | Flugplätze: `name`, `icao`, `iata`, `latitude`, `longitude`, `runways`, `watch`, `radius_km` (Platzrunde, Standard 4), `ceiling_m` (Höhe der Platzrunde, Standard 900) | – |
 | `airport` | Flughafen für Tafel und Tageswerte, siehe Beispiel | – |
+| `known_aircraft` | Eigene Liste bekannter Maschinen, z. B. `[{ reg: D-MABC, name: Vereinsflieger }]`. Sie bekommen in Liste und Flugplatzfeld ihren Namen | – |
 | `low` | Wann „Tief über uns“ gilt: `distance_km` (2), `altitude_m` (900) | – |
 | `special_codes` | Eigene Kennungen besonderer Betreiber, z. B. `{ military: [ABC], police: [XYZ], rescue: [], other: [] }`. Drei Buchstaben = ICAO-Code vorne im Rufzeichen, längere Einträge = Rufzeichen-Wort | eingebaute Liste in `src/logic.js` |
 | `photos` | Flugzeugfotos von Flightradar24 zeigen | `true` |
