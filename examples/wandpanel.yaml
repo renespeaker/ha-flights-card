@@ -1,0 +1,35 @@
+# Beispiel mit ausgedachten Orten: eigene Flugplätze und Koordinaten eintragen.
+type: panel
+title: Flüge
+path: fluege
+icon: mdi:airplane
+cards:
+  - type: custom:ha-flights-card
+    theme: light                 # light | dark | auto
+    sources:
+      - sensor.flightradar24_current_in_area
+    radius_km: 15                # Radius des Radars
+    # latitude/longitude: Standard ist der Standort aus Home Assistant
+    airfields:
+      - name: Musterstadt
+        icao: EDXM
+        latitude: 51.08
+        longitude: 10.11
+        runways: [140, 320]      # Kurse der Bahnen in Grad
+      - name: Musterfeld
+        icao: EDXX
+        latitude: 50.98
+        longitude: 10.08
+        runways: [110, 290]
+        watch: true              # Platzrunde und Logbuch zeigen
+    airport:
+      name: Musterstadt
+      code: MUS
+      icao: EDXM                 # verbindet die Tafel mit dem Flugplatz oben (Betriebsrichtung)
+      departures: sensor.flightradar24_airport_departures
+      arrivals: sensor.flightradar24_airport_arrivals
+      on_time: sensor.flightradar24_airport_departures_on_time
+      delayed: sensor.flightradar24_airport_departures_delayed
+      canceled: sensor.flightradar24_airport_departures_canceled
+      delay_average: sensor.flightradar24_airport_departures_delay_average
+      wind_direction: sensor.flightradar24_airport_wind_direction

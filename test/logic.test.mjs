@@ -1,0 +1,195 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  distKm,
+  bearing,
+  compass,
+  normalize,
+  merge,
+  silhouette,
+  special,
+  enrich,
+  overview,
+  airfields,
+  atField,
+  runwayInUse,
+  fieldLog,
+  dayLog,
+  boardRows,
+  routeText,
+  fmtAlt,
+  fmtKm,
+} from '../src/logic.js';
+
+// Ausgedachter Standort, keine echte Adresse.
+const HOME = { lat: 51.0, lon: 10.0 };
+const FIELD = airfields([{ name: 'Musterfeld', icao: 'EDXX', latitude: 51.0, longitude: 10.1, runways: [110, 290], watch: true }])[0];
+
+const fr24 = (o) => ({
+  id: 'x1',
+  flight_number: 'EW582',
+  callsign: 'EWG582',
+  aircraft_registration: 'D-AEWM',
+  aircraft_code: 'A320',
+  aircraft_model: 'Airbus A320',
+  airline_short: 'Eurowings',
+  latitude: 51.02,
+  longitude: 10.03,
+  altitude: 6000,
+  ground_speed: 220,
+  vertical_speed: 2000,
+  heading: 60,
+  on_ground: 0,
+  airport_origin_code_iata: 'AAA',
+  airport_origin_city: 'Musterstadt',
+  airport_destination_code_iata: 'PMI',
+  airport_destination_city: 'Palma',
+  ...o,
+});
+
+test('Entfernung und Richtung', () => {
+  assert.ok(Math.abs(distKm(HOME, { lat: 51.1, lon: 10.0 }) - 11.12) < 0.05);
+  assert.ok(Math.abs(bearing(HOME, { lat: 51.0, lon: 10.1 }) - 90) < 0.1);
+  assert.equal(compass(135), 'Südosten');
+  assert.equal(compass(350, true), 'N');
+});
+
+test('Flightradar24-Flug wird umgerechnet', () => {
+  const f = normalize(fr24({}), 'fr24');
+  assert.equal(f.label, 'EW582');
+  assert.equal(f.altM, 1829);
+  assert.equal(f.kmh, 407);
+  assert.equal(f.vs, 10.2);
+  assert.equal(f.ground, false);
+  assert.equal(f.to.iata, 'PMI');
+});
+
+test('ADS-B-Empfänger (readsb) wird verstanden', () => {
+  const f = normalize({ hex: '3c4b26', flight: 'DEMFT ', r: 'D-EMFT', t: 'C172', alt_baro: 2000, gs: 100, track: 300, lat: 51.0, lon: 10.09, baro_rate: -300 }, 'adsb');
+  assert.equal(f.hex, '3c4b26');
+  assert.equal(f.callsign, 'DEMFT');
+  assert.equal(f.altM, 610);
+  assert.equal(silhouette(f), 'light');
+  assert.equal(normalize({ hex: 'abc', alt_baro: 'ground', lat: 1, lon: 1 }).ground, true);
+  assert.equal(normalize({ hex: 'abc' }), null);
+});
+
+test('Zwei Quellen derselben Maschine werden zusammengeführt', () => {
+  const a = normalize(fr24({ aircraft_icao_24bit: '3C6DC8' }), 'fr24');
+  const b = normalize({ hex: '3c6dc8', flight: 'EWG582', lat: 51.021, lon: 10.031, alt_baro: 6100, squawk: '1000' }, 'adsb');
+  const c = normalize({ hex: '4b1234', lat: 51.2, lon: 10.2, alt_baro: 30000 }, 'adsb');
+  const out = merge([[a], [b, c]]);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].squawk, '1000');
+  assert.deepEqual(out[0].sources, ['fr24', 'adsb']);
+  assert.equal(out[0].to.iata, 'PMI');
+});
+
+test('Silhouetten', () => {
+  const s = (o) => silhouette(normalize({ lat: 1, lon: 1, ...o }));
+  assert.equal(s({ aircraft_code: 'EC35' }), 'heli');
+  assert.equal(s({ aircraft_code: 'ZZZZ' }), 'jet'); // unbekannter Code: Jet
+  assert.equal(s({ aircraft_code: 'EC135' }), 'heli');
+  assert.equal(s({ aircraft_category: 'Helicopter' }), 'heli');
+  assert.equal(s({ aircraft_registration: 'D-HDRV' }), 'heli');
+  assert.equal(s({ aircraft_code: 'AT76' }), 'prop');
+  assert.equal(s({ aircraft_registration: 'D-MXKL' }), 'light');
+  assert.equal(s({ aircraft_registration: 'D-1234' }), 'glider');
+  assert.equal(s({ aircraft_code: 'B738' }), 'jet');
+});
+
+test('Sonderflüge', () => {
+  const sp = (o, mil) => special(normalize({ lat: 1, lon: 1, ...o }), mil);
+  assert.equal(sp({ callsign: 'CHX3' }).kind, 'rescue');
+  assert.equal(sp({ callsign: 'GAF681' }).kind, 'military');
+  assert.equal(sp({ callsign: 'XYZ1' }, ['XYZ']).kind, 'military');
+  assert.equal(sp({ airline: 'Bundespolizei' }).kind, 'police');
+  assert.equal(sp({ squawk: '7700', callsign: 'DLH1' }).kind, 'emergency');
+  assert.equal(sp({ callsign: 'DLH400' }), null);
+});
+
+test('Kopfzeile: normal, tief über uns, Notfall, leer', () => {
+  const list = (...fs) => enrich(fs.map((o) => normalize(fr24(o))), HOME, { radius: 15 });
+  let ov = overview(list({}), {});
+  assert.equal(ov.level, 'normal');
+  assert.equal(ov.title, '1 Flugzeug in der Nähe');
+  assert.match(ov.sub, /Eurowings EW582 · Musterstadt → Palma · 3,1 km · 1.850 m, steigt/);
+  ov = overview(list({}, { flight_number: 'LH1', aircraft_registration: 'D-AIAA', latitude: 51.005, longitude: 10.0, altitude: 2000 }), {});
+  assert.equal(ov.level, 'low');
+  assert.equal(ov.title, 'Tief über uns: LH1');
+  ov = overview(list({ squawk: '7700' }), {});
+  assert.equal(ov.level, 'emergency');
+  ov = overview([], {});
+  assert.equal(ov.title, 'Gerade kein Flugzeug in der Nähe');
+});
+
+test('Platzrunde am beobachteten Flugplatz', () => {
+  const f = enrich([normalize({ lat: 51.005, lon: 10.11, r: 'D-EMFT', t: 'C172', alt_baro: 1500, hex: 'a1' })], HOME)[0];
+  assert.equal(atField(f, FIELD), true);
+  const high = enrich([normalize({ lat: 51.005, lon: 10.11, hex: 'a2', alt_baro: 20000 })], HOME)[0];
+  assert.equal(atField(high, FIELD), false);
+  const loop = normalize({ lat: 51.0, lon: 10.1, flight_number: 'X', airport_origin_code_icao: 'EDXX', airport_destination_code_icao: 'EDXX' });
+  assert.equal(routeText(loop, { byIcao: { EDXX: FIELD } }), 'Platzrunde Musterfeld');
+});
+
+test('Betriebsrichtung aus dem Verkehr, sonst aus dem Wind', () => {
+  const arr = enrich([normalize({ hex: 'b1', lat: 51.0, lon: 10.05, alt_baro: 2000, track: 112 })], HOME);
+  const r = runwayInUse(FIELD, arr, 290);
+  assert.equal(r.name, '11');
+  assert.equal(r.how, 'Verkehr');
+  assert.equal(r.approachFrom, 'Westen');
+  const w = runwayInUse(FIELD, [], 300);
+  assert.equal(w.name, '29');
+  assert.equal(w.how, 'Wind');
+  assert.equal(runwayInUse(FIELD, [], null), null);
+});
+
+test('Logbuch des Flugplatzes zählt Starts und Landungen', () => {
+  const t0 = new Date('2026-12-18T10:00:00+01:00');
+  const at = (min) => new Date(t0.getTime() + min * 60000);
+  const pos = (alt, vs = 0) => enrich([normalize({ hex: 'c1', r: 'D-EABC', t: 'C172', lat: 51.0, lon: 10.1, alt_baro: alt, baro_rate: vs, alt_baro_ground: 0 })], HOME);
+  let s = fieldLog(null, enrich([normalize({ hex: 'c1', r: 'D-EABC', t: 'C172', lat: 51.0, lon: 10.1, alt_baro: 'ground' })], HOME), FIELD, at(0));
+  s = fieldLog(s, pos(800, 500), FIELD, at(1));
+  assert.equal(s.starts, 1);
+  assert.equal(s.events[0].kind, 'start');
+  s = fieldLog(s, pos(2800), FIELD, at(10));
+  s = fieldLog(s, [], FIELD, at(20)); // verschwunden, aber nicht tief genug: keine Landung
+  assert.equal(s.landings, 0);
+  s = fieldLog(s, pos(2800), FIELD, at(30));
+  s = fieldLog(s, enrich([normalize({ hex: 'c1', r: 'D-EABC', lat: 51.0, lon: 10.1, alt_baro: 'ground' })], HOME), FIELD, at(35));
+  assert.equal(s.landings, 1);
+  // Neuer Tag: alles von vorn
+  assert.equal(fieldLog(s, [], FIELD, new Date('2026-12-19T08:00:00+01:00')).starts, 0);
+});
+
+test('Tageslogbuch', () => {
+  const now = new Date('2026-12-18T12:00:00+01:00');
+  const fl = enrich([normalize(fr24({})), normalize(fr24({ aircraft_icao_24bit: 'ff', flight_number: 'B', aircraft_registration: 'D-B', callsign: 'B', latitude: 51.001, altitude: 1000 }))], HOME);
+  let s = dayLog(null, fl, now);
+  s = dayLog(s, fl, now);
+  assert.equal(s.count, 2);
+  assert.equal(s.lowest.label, 'B');
+});
+
+test('Abflugtafel', () => {
+  const now = new Date('2026-12-18T20:20:00+01:00');
+  const ts = (h, m) => Math.floor(new Date(`2026-12-18T${h}:${m}:00+01:00`).getTime() / 1000);
+  const st = { attributes: { flights: [
+    { flight_number: 'EW1', airport_city: 'Berlin', time_scheduled_departure: ts('20', '30'), status: 'scheduled', gate: 'B12' },
+    { flight_number: 'TK2', airport_city: 'Istanbul', time_scheduled_departure: ts('20', '45'), time_estimated_departure: ts('21', '10'), status: 'estimated' },
+    { flight_number: 'EW3', airport_city: 'Wien', time_scheduled_departure: ts('21', '15'), status: 'canceled' },
+    { flight_number: 'OLD', airport_city: 'Alt', time_scheduled_departure: ts('18', '00'), time_real_departure: ts('18', '05') },
+  ] } };
+  const rows = boardRows(st, 'departures', now);
+  assert.deepEqual(rows.map((r) => [r.time, r.flight, r.tone, r.word]), [
+    ['20:30', 'EW1', 'good', 'pünktlich'],
+    ['20:45', 'TK2', 'warn', '21:10'],
+    ['21:15', 'EW3', 'bad', 'annulliert'],
+  ]);
+});
+
+test('Formate', () => {
+  assert.equal(fmtAlt(1829), '1.850 m');
+  assert.equal(fmtKm(4.23), '4,2 km');
+  assert.equal(fmtKm(null), '–');
+});

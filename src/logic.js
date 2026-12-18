@@ -1,0 +1,417 @@
+// Reine Rechenlogik der Flug-Karte: ohne DOM, ohne Home Assistant, damit sie sich testen lässt.
+
+export const FT = 0.3048; // Fuß → Meter
+export const KN = 1.852; // Knoten → km/h
+const FPM = 0.00508; // Fuß pro Minute → m/s
+const R = 6371; // Erdradius in km
+
+const num = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
+const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
+const rad = (d) => (d * Math.PI) / 180;
+const deg = (r) => (r * 180) / Math.PI;
+
+// ---------- Geometrie ----------
+
+/** Entfernung zweier Punkte {lat, lon} in km (Großkreis). */
+export function distKm(a, b) {
+  const dLat = rad(b.lat - a.lat);
+  const dLon = rad(b.lon - a.lon);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/** Richtung von a nach b in Grad (0 = Nord, 90 = Ost). */
+export function bearing(a, b) {
+  const y = Math.sin(rad(b.lon - a.lon)) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lon - a.lon));
+  return (deg(Math.atan2(y, x)) + 360) % 360;
+}
+
+/** Punkt relativ zur Mitte in km: x nach Osten, y nach Süden (wie im SVG). */
+export function offsetKm(center, p) {
+  const d = distKm(center, p);
+  const b = rad(bearing(center, p));
+  return { x: d * Math.sin(b), y: -d * Math.cos(b) };
+}
+
+const WINDS = ['Norden', 'Nordosten', 'Osten', 'Südosten', 'Süden', 'Südwesten', 'Westen', 'Nordwesten'];
+const WIND_SHORT = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+/** Himmelsrichtung als Wort („Südosten“) oder kurz („SO“). */
+export function compass(d, short = false) {
+  const i = Math.round((((d % 360) + 360) % 360) / 45) % 8;
+  return (short ? WIND_SHORT : WINDS)[i];
+}
+
+/** Kleinster Winkel zwischen zwei Richtungen (0–180). */
+export function angleDiff(a, b) {
+  const d = Math.abs((((a - b) % 360) + 360) % 360);
+  return d > 180 ? 360 - d : d;
+}
+
+// ---------- Flüge einlesen ----------
+
+/**
+ * Einen Flug aus einer Quelle in eine einheitliche Form bringen.
+ * Versteht die Flightradar24-Integration (flight_number, aircraft_registration, altitude in ft …)
+ * und ADS-B-Empfänger im readsb/tar1090-Format (hex, flight, r, t, alt_baro, gs, track …),
+ * damit später ein eigener Empfänger als zweite Quelle dazukommen kann.
+ */
+export function normalize(raw, source = '') {
+  if (!raw || typeof raw !== 'object') return null;
+  const p = raw.properties && raw.geometry ? { ...raw.properties, lon: raw.geometry.coordinates?.[0], lat: raw.geometry.coordinates?.[1] } : raw;
+  const lat = num(p.latitude ?? p.lat);
+  const lon = num(p.longitude ?? p.lon);
+  const altFt = p.alt_baro === 'ground' ? 0 : num(p.altitude ?? p.alt_baro ?? p.alt_geom);
+  const ground = p.alt_baro === 'ground' || Number(p.on_ground) === 1 || p.on_ground === true;
+  const hex = str(p.aircraft_icao_24bit || p.hex || p.icao24).toLowerCase().replace(/^~/, '');
+  const reg = str(p.aircraft_registration || p.r || p.registration).toUpperCase();
+  const callsign = str(p.callsign || p.flight).toUpperCase();
+  const number = str(p.flight_number);
+  const vs = num(p.vertical_speed ?? p.baro_rate ?? p.geom_rate);
+  const f = {
+    key: hex || reg || callsign || str(p.id),
+    id: str(p.id),
+    source,
+    hex,
+    reg,
+    callsign,
+    number,
+    label: number || (reg && callsign.replace(/-/g, '') === reg.replace(/-/g, '') ? reg : callsign) || reg || hex.toUpperCase() || '?',
+    model: str(p.aircraft_model || p.desc),
+    code: str(p.aircraft_code || p.t).toUpperCase(),
+    category: str(p.aircraft_category || p.category),
+    airline: str(p.airline_short || p.airline || p.ownOp),
+    lat,
+    lon,
+    altM: altFt === null ? null : Math.max(0, Math.round(altFt * FT)),
+    ground,
+    kmh: num(p.ground_speed ?? p.gs) === null ? null : Math.round(num(p.ground_speed ?? p.gs) * KN),
+    // FR24 liefert die Steigrate in ft/min, readsb ebenfalls.
+    vs: vs === null ? null : Math.round(vs * FPM * 10) / 10,
+    track: num(p.heading ?? p.track ?? p.true_heading),
+    squawk: str(p.squawk),
+    from: { iata: str(p.airport_origin_code_iata), icao: str(p.airport_origin_code_icao).toUpperCase(), city: str(p.airport_origin_city || p.airport_origin_name) },
+    to: { iata: str(p.airport_destination_code_iata), icao: str(p.airport_destination_code_icao).toUpperCase(), city: str(p.airport_destination_city || p.airport_destination_name) },
+    dep: num(p.time_real_departure ?? p.time_estimated_departure ?? p.time_scheduled_departure),
+    depPlan: num(p.time_scheduled_departure),
+    arr: num(p.time_estimated_arrival ?? p.time_scheduled_arrival),
+    photo: str(p.aircraft_photo_medium || p.aircraft_photo_small),
+    trail: Array.isArray(p.coordinates) ? p.coordinates.filter((c) => Array.isArray(c) && c.length >= 2).map((c) => [Number(c[0]), Number(c[1])]) : [],
+    distance: num(p.distance),
+  };
+  if (f.lat === null || f.lon === null) return null;
+  return f;
+}
+
+/** Flüge aus mehreren Quellen zusammenführen: gleiche Maschine (Kennung, Kennzeichen, Rufzeichen) nur einmal, Lücken auffüllen. */
+export function merge(lists) {
+  const out = new Map();
+  const keys = (f) => [f.hex && `h:${f.hex}`, f.reg && `r:${f.reg}`, f.callsign && `c:${f.callsign}`].filter(Boolean);
+  const index = new Map();
+  for (const list of lists) {
+    for (const f of list || []) {
+      if (!f) continue;
+      const hit = keys(f).map((k) => index.get(k)).find(Boolean);
+      if (!hit) {
+        const copy = { ...f, sources: [f.source] };
+        out.set(copy, copy);
+        keys(f).forEach((k) => index.set(k, copy));
+        continue;
+      }
+      for (const [k, v] of Object.entries(f)) {
+        const empty = hit[k] === null || hit[k] === '' || hit[k] === undefined || (Array.isArray(hit[k]) && !hit[k].length);
+        if (k === 'from' || k === 'to') {
+          if (!hit[k].iata && !hit[k].icao && (v.iata || v.icao)) hit[k] = v;
+        } else if (empty && !(v === null || v === '' || (Array.isArray(v) && !v.length))) hit[k] = v;
+      }
+      if (!hit.sources.includes(f.source)) hit.sources.push(f.source);
+      keys(f).forEach((k) => index.set(k, hit));
+    }
+  }
+  return [...out.values()];
+}
+
+/** Flüge aus Home-Assistant-Zuständen lesen: Attribut flights (FR24), aircraft (readsb) oder features (GeoJSON). */
+export function flightsFromState(st, source) {
+  if (!st || !st.attributes) return [];
+  const a = st.attributes;
+  const list = a.flights || a.aircraft || (a.features && Array.isArray(a.features) ? a.features : null) || [];
+  return Array.isArray(list) ? list.map((r) => normalize(r, source)).filter(Boolean) : [];
+}
+
+// ---------- Was für ein Flugzeug? ----------
+
+const HELI = /^(EC\d{2,3}|H1[2-7]\d|B(K|O)1\d{2}|AS\d{2,3}|A1(09|19|39|69)|AW\d{3}|R(22|44|66)|S(70|76|92)|UH\d+|CH\d+|NH90|TIGR|EH10|B(06|07|412|429|505)|H60|MI\d+)$/;
+const PROP = /^(AT[4-7]\d|DH8[A-D]|F50|SF34|D328|JS\d\d|C130|C30J|A400|E120|L410|P180|PC12|BE20|BE9L|B350|DHC6|SW4)$/;
+const LIGHT = /^(C1[5-9]\d|C2[0-1]\d|PA\d{2}|P28[A-Z]?|P32R|DA[24]\d|DR40|TB\d{1,2}|SR2[02]|M20[A-Z]?|BE3[0-6]|PC6|C42|CT[LS]?S?|D140|R2\d{2}|ROBI|AC11|ECHO|DV20|GLAS|ULAC|FK9|EV97|A210|AAT3|BR\d{2}|SIRA|P92|PIVI|ZLIN|Z42)$/;
+const GLIDER = /^(DG\d+|ASK\d+|ASW\d+|ASG\d+|LS\d|DISC|DUO|ARCP|VENT|NIMB|GLID|G10\d|G103|SZD\d+|ANTA)$/;
+
+/** Silhouette: heli, glider, light (Kleinflugzeug, UL), prop (Turboprop) oder jet. */
+export function silhouette(f) {
+  const c = f.code;
+  const reg = f.reg;
+  if (/heli/i.test(f.category) || HELI.test(c) || /^D-H/.test(reg)) return 'heli';
+  if (GLIDER.test(c) || /^D-(\d|K)/.test(reg)) return 'glider';
+  if (LIGHT.test(c) || /^D-[EM]/.test(reg)) return 'light';
+  if (PROP.test(c) || /^D-[CIG]/.test(reg)) return 'prop';
+  return 'jet';
+}
+
+// Bekannte Rufzeichen-Anfänge militärischer Flüge (ICAO-Kennungen der Betreiber). Eigene Liste per military_callsigns.
+export const MILITARY_CALLSIGNS = ['GAF', 'GAM', 'GNY', 'RCH', 'RRR', 'CFC', 'BAF', 'NAF', 'FAF', 'CTM', 'IAM', 'HKY', 'PLF', 'NATO', 'MMF', 'ASCOT', 'DUKE', 'SUI', 'AME', 'CEF', 'LAGR', 'SPAR', 'SAM', 'VALOR', 'FORTE', 'HOMER', 'JAKE', 'DAF'];
+const RESCUE = /^(CHX|CHRISTOPH|ITH|DRF|ADAC|NOR\d|AMB|HELIX|RESQ|RSQ|LIFE)/;
+const POLICE = /^(PIRAT|HUMMEL|BPO|EDELWEISS|POL|POLICE|LIBELLE|ADLER|BUSSARD|SPERBER|IBIS|PHOENIX\d)/;
+
+/** Besonderer Flug? Gibt { kind, text } zurück: emergency, rescue, police, military – oder null. */
+export function special(f, militaryCallsigns = MILITARY_CALLSIGNS) {
+  const sq = f.squawk;
+  if (sq === '7700') return { kind: 'emergency', text: 'Notfall' };
+  if (sq === '7600') return { kind: 'emergency', text: 'Funkausfall' };
+  if (sq === '7500') return { kind: 'emergency', text: 'Entführung' };
+  const cs = f.callsign.replace(/\s/g, '');
+  const op = f.airline;
+  if (RESCUE.test(cs) || /rettung|ambulan|rescue|drf |adac|christoph|air zermatt|rega/i.test(op)) return { kind: 'rescue', text: 'Rettung' };
+  if (POLICE.test(cs) || /polizei|police|bundespolizei/i.test(op)) return { kind: 'police', text: 'Polizei' };
+  const mil = (militaryCallsigns || []).map((s) => String(s).toUpperCase().replace(/\s/g, '')).filter(Boolean);
+  if (mil.some((p) => cs.startsWith(p)) || /air force|luftwaffe|army|navy|military|bundeswehr|nato|marine/i.test(op)) return { kind: 'military', text: 'Militär' };
+  return null;
+}
+
+// ---------- Lage ----------
+
+/** Flüge um einen Mittelpunkt anreichern: Entfernung, Lage, Silhouette, Sonderflug; nach Entfernung sortiert. */
+export function enrich(flights, home, opt = {}) {
+  return flights
+    .map((f) => {
+      const d = distKm(home, f);
+      const o = offsetKm(home, f);
+      return { ...f, km: Math.round(d * 10) / 10, x: o.x, y: o.y, shape: silhouette(f), special: special(f, opt.military) };
+    })
+    .filter((f) => !opt.radius || f.km <= opt.radius * 1.5)
+    .sort((a, b) => a.km - b.km);
+}
+
+/** Tief über uns: nah und niedrig in der Luft. */
+export function isLow(f, low = {}) {
+  const km = low.distance_km ?? 2;
+  const m = low.altitude_m ?? 900;
+  return !f.ground && f.altM !== null && f.altM <= m && f.km <= km;
+}
+
+/** Trend der Höhe als Pfeil. */
+export function trend(f) {
+  if (f.vs === null || f.vs === undefined || Math.abs(f.vs) < 1) return '–';
+  return f.vs > 0 ? '↑' : '↓';
+}
+
+/** Kopfzeile: Titel, Unterzeile und Stufe (normal, low, special, emergency). */
+export function overview(flights, opt = {}) {
+  const air = flights.filter((f) => !f.ground);
+  const emergency = air.find((f) => f.special && f.special.kind === 'emergency');
+  const low = air.filter((f) => isLow(f, opt.low)).sort((a, b) => a.altM - b.altM)[0];
+  const sp = air.find((f) => f.special && f.special.kind !== 'emergency' && f.km <= (opt.radius || 15));
+  const near = air[0];
+  const n = air.length;
+  const count = n === 0 ? 'Gerade kein Flugzeug in der Nähe' : n === 1 ? '1 Flugzeug in der Nähe' : `${n} Flugzeuge in der Nähe`;
+  const desc = (f) => [who(f), routeText(f), fmtKm(f.km), f.altM !== null ? `${fmtAlt(f.altM)}${f.vs > 1 ? ', steigt' : f.vs < -1 ? ', sinkt' : ''}` : ''].filter(Boolean).join(' · ');
+  if (emergency) return { level: 'emergency', title: `${emergency.special.text}: ${emergency.label}`, sub: `Squawk ${emergency.squawk} · ${desc(emergency)}`, focus: emergency };
+  if (low) return { level: 'low', title: `Tief über uns: ${low.label}`, sub: desc(low), focus: low };
+  if (sp) return { level: 'special', title: `${sp.special.text} in der Nähe: ${sp.label}`, sub: desc(sp), focus: sp };
+  return { level: 'normal', title: count, sub: near ? `Am nächsten: ${desc(near)}` : opt.empty || 'Der Himmel ist frei.', focus: near || null };
+}
+
+/** „Eurowings EW 582“ oder „Cessna 172 D-EMFT“. */
+export function who(f) {
+  if (f.airline && f.number) return `${f.airline} ${f.number}`;
+  return [f.model || f.code, f.reg || f.label].filter(Boolean).join(' ');
+}
+
+/** Route als Text: „Köln/Bonn → Palma“, „nach Palma“, „aus Dublin“ oder leer. */
+export function routeText(f, fields = {}) {
+  const name = (a) => a.city || a.iata || a.icao;
+  const from = name(f.from);
+  const to = name(f.to);
+  const local = (fields.byIcao || {})[f.from.icao] || (fields.byIcao || {})[f.to.icao];
+  if (local && f.from.icao && f.from.icao === f.to.icao) return `Platzrunde ${local.name}`;
+  if (from && to) return `${from} → ${to}`;
+  if (to) return `nach ${to}`;
+  if (from) return `aus ${from}`;
+  return '';
+}
+
+// ---------- Flugplätze ----------
+
+/** Flugplatz-Konfiguration vereinheitlichen. */
+export function airfields(list) {
+  return (list || [])
+    .map((a, i) => ({
+      name: str(a.name) || `Flugplatz ${i + 1}`,
+      icao: str(a.icao).toUpperCase(),
+      iata: str(a.iata).toUpperCase(),
+      lat: num(a.latitude ?? a.lat),
+      lon: num(a.longitude ?? a.lon),
+      runways: (a.runways || []).map((r) => num(r)).filter((r) => r !== null),
+      watch: !!a.watch,
+      radius: num(a.radius_km) ?? 4,
+      ceiling: num(a.ceiling_m) ?? 900,
+    }))
+    .filter((a) => a.lat !== null && a.lon !== null);
+}
+
+/** Gehört der Flug zum Flugplatz? Start oder Ziel dort, oder tief in seiner Nähe (Platzrunde). */
+export function atField(f, field) {
+  if (field.icao && (f.from.icao === field.icao || f.to.icao === field.icao)) return true;
+  if (field.iata && (f.from.iata === field.iata || f.to.iata === field.iata)) {
+    if (distKm(field, f) <= field.radius * 3) return true;
+  }
+  return distKm(field, f) <= field.radius && (f.ground || (f.altM !== null && f.altM <= field.ceiling));
+}
+
+/**
+ * Betriebsrichtung eines Flugplatzes mit Bahnen (runways: Kursen in Grad, z. B. [140, 320]).
+ * Zuerst aus dem Verkehr: tiefe Flüge nahe am Platz zeigen, in welche Richtung gelandet und gestartet wird.
+ * Sonst aus dem Wind: gestartet und gelandet wird gegen den Wind.
+ */
+export function runwayInUse(field, flights, windFrom) {
+  if (!field.runways.length) return null;
+  const votes = new Map();
+  for (const f of flights) {
+    if (f.ground || f.track === null || f.altM === null || f.altM > 1200) continue;
+    if (distKm(field, f) > 12) continue;
+    const best = field.runways.map((r) => ({ r, d: angleDiff(r, f.track) })).sort((a, b) => a.d - b.d)[0];
+    if (best.d <= 25) votes.set(best.r, (votes.get(best.r) || 0) + 1);
+  }
+  let rwy = null;
+  let how = '';
+  if (votes.size) {
+    rwy = [...votes.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    how = 'Verkehr';
+  } else if (windFrom !== null && windFrom !== undefined && windFrom >= 0) {
+    rwy = field.runways.map((r) => ({ r, d: angleDiff(r, windFrom) })).sort((a, b) => a.d - b.d)[0].r;
+    how = 'Wind';
+  }
+  if (rwy === null) return null;
+  const name = String(Math.round(rwy / 10) % 36 || 36).padStart(2, '0');
+  // Gelandet wird in Richtung rwy: die Anflüge kommen also aus der Gegenrichtung.
+  return { heading: rwy, name, how, approachFrom: compass(rwy + 180), departTo: compass(rwy) };
+}
+
+/**
+ * Logbuch eines beobachteten Flugplatzes fortschreiben.
+ * state: { day, seen: {key: {ground, alt, t}}, events: [{t, kind, label, type}], starts, landings }
+ * Ein Start ist ein Wechsel von Boden/sehr tief zu steigend in der Luft, eine Landung umgekehrt
+ * oder ein Flug, der tief am Platz verschwindet.
+ */
+export function fieldLog(state, flights, field, now) {
+  const day = dayKey(now);
+  const s = state && state.day === day ? { ...state, seen: { ...state.seen }, events: [...state.events] } : { day, seen: {}, events: [], starts: 0, landings: 0 };
+  const t = now.getTime();
+  const present = new Set();
+  const add = (kind, f) => {
+    s.events.unshift({ t, kind, label: f.reg || f.label, type: f.model || f.code || '' });
+    s.events = s.events.slice(0, 12);
+    if (kind === 'start') s.starts += 1;
+    else s.landings += 1;
+  };
+  for (const f of flights) {
+    if (!atField(f, field)) continue;
+    present.add(f.key);
+    const prev = s.seen[f.key];
+    const low = f.ground || (f.altM !== null && f.altM < 150);
+    if (prev) {
+      if (prev.low && !low && (f.vs === null || f.vs >= 0)) add('start', f);
+      else if (!prev.low && low && distKm(field, f) <= field.radius / 2) add('landing', f);
+    } else if (!f.ground && f.altM !== null && f.altM < 250 && f.vs > 1 && distKm(field, f) <= field.radius / 2) {
+      add('start', f);
+    }
+    s.seen[f.key] = { low, t, label: f.reg || f.label, type: f.model || f.code || '', near: distKm(field, f) <= field.radius / 2, alt: f.altM };
+  }
+  // Verschwunden: tief und nah am Platz → vermutlich gelandet (unter der Empfangsgrenze).
+  for (const [k, v] of Object.entries(s.seen)) {
+    if (present.has(k)) continue;
+    if (t - v.t > 3 * 60000) {
+      if (!v.low && v.near && v.alt !== null && v.alt < 400) add('landing', { reg: v.label, label: v.label, model: v.type });
+      delete s.seen[k];
+    }
+  }
+  return s;
+}
+
+/** Tageslogbuch der Umgebung: wie viele verschiedene Flugzeuge heute, der tiefste Überflug, neue Typen. */
+export function dayLog(state, flights, now, near = 3) {
+  const day = dayKey(now);
+  const s = state && state.day === day ? { ...state, keys: { ...state.keys }, types: { ...state.types } } : { day, keys: {}, types: {}, count: 0, lowest: null };
+  for (const f of flights) {
+    if (f.ground) continue;
+    if (!s.keys[f.key]) {
+      s.keys[f.key] = 1;
+      s.count += 1;
+    }
+    if (f.code) s.types[f.code] = (s.types[f.code] || 0) + 1;
+    if (f.km <= near && f.altM !== null && f.altM > 0 && (!s.lowest || f.altM < s.lowest.alt)) {
+      s.lowest = { alt: f.altM, label: f.label, t: now.getTime() };
+    }
+  }
+  return s;
+}
+
+export function dayKey(d) {
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+// ---------- Flughafen-Tafel ----------
+
+/** Zeilen der Abflug- oder Ankunftstafel aus dem Attribut flights der FR24-Flughafensensoren. */
+export function boardRows(st, kind, now, max = 6) {
+  const list = (st && st.attributes && st.attributes.flights) || [];
+  const dep = kind === 'departures';
+  return list
+    .map((f) => {
+      const plan = num(dep ? f.time_scheduled_departure : f.time_scheduled_arrival);
+      const real = num(dep ? f.time_real_departure : f.time_real_arrival);
+      const est = num(dep ? f.time_estimated_departure : f.time_estimated_arrival);
+      const status = str(f.status).toLowerCase();
+      const text = str(f.status_text).toLowerCase();
+      let tone = 'good';
+      let word = 'pünktlich';
+      const late = (real || est) && plan ? Math.round(((real || est) - plan) / 60) : 0;
+      if (/cancel/.test(status) || /cancel/.test(text)) {
+        tone = 'bad';
+        word = 'annulliert';
+      } else if (/divert/.test(status + text)) {
+        tone = 'bad';
+        word = 'umgeleitet';
+      } else if (real && dep) {
+        tone = '';
+        word = `gestartet ${clock(new Date(real * 1000))}`;
+      } else if (real) {
+        tone = '';
+        word = `gelandet ${clock(new Date(real * 1000))}`;
+      } else if (late >= 10 || /delay/.test(status)) {
+        tone = 'warn';
+        word = est ? clock(new Date(est * 1000)) : 'verspätet';
+      }
+      return {
+        t: plan,
+        time: plan ? clock(new Date(plan * 1000)) : '',
+        flight: str(f.flight_number || f.callsign),
+        place: str(f.airport_city || f.airport_name || f.airport_code_iata),
+        gate: str(f.gate) || '–',
+        tone,
+        word,
+        done: !!real,
+      };
+    })
+    .filter((r) => r.t && r.t * 1000 >= now.getTime() - 20 * 60000)
+    .sort((a, b) => a.t - b.t)
+    .slice(0, max);
+}
+
+// ---------- Formate ----------
+
+const de = (n, d = 0) => Number(n).toLocaleString('de-DE', { minimumFractionDigits: d, maximumFractionDigits: d });
+export const fmtAlt = (m) => (m === null || m === undefined ? '–' : `${de(Math.round(m / 50) * 50)} m`);
+export const fmtKm = (km) => (km === null || km === undefined ? '–' : `${de(km, km < 100 ? 1 : 0)} km`);
+export const fmtKmh = (v) => (v === null || v === undefined ? '–' : `${de(v)} km/h`);
+export const clock = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+export const fmtNum = de;
