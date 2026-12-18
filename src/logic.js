@@ -596,11 +596,13 @@ export function overLog(state, flights, now, opt = {}) {
  * Sammelalbum: jeder Typ, jede Airline und jedes besondere Rufzeichen, das die Karte je im Umkreis gesehen hat.
  * state: { types: {CODE: e}, ops: {ICAO: e}, calls: {WORT: e}, seen: {day, keys: {flugKey: true}} }
  * mit e = { name, first, last, count }; count zählt jeden Flug einmal am Tag.
- * Dazu log: jede Sichtung mit Zeit (Unix-Sekunden), Kennung, Typ und Betreiber/Rufzeichen-Familie,
- * neueste zuerst, höchstens maxLog Einträge (Standard 2000, etwa zwei bis drei Wochen).
- * Gibt { state, added: [{ group, key, name }] } zurück, added = neu ins Album gekommen.
+ * Dazu log: jede Sichtung des laufenden Monats (month, „2026-12“) mit Zeit (Unix-Sekunden), Kennung, Typ
+ * und Betreiber/Rufzeichen-Familie, neueste zuerst. Beginnt ein neuer Monat, kommt der alte Verlauf als closed zurück,
+ * damit die Karte ihn getrennt ablegt.
+ * Gibt { state, added: [{ group, key, name }], closed: { month, log } | null } zurück.
  */
-export function album(state, flights, now, maxLog = 2000) {
+export function album(state, flights, now, maxLog = 50000) {
+  const month = monthKey(now);
   const day = dayKey(now);
   const t = now.getTime();
   const s = {
@@ -608,8 +610,10 @@ export function album(state, flights, now, maxLog = 2000) {
     ops: { ...((state && state.ops) || {}) },
     calls: { ...((state && state.calls) || {}) },
     seen: state && state.seen && state.seen.day === day ? { day, keys: { ...state.seen.keys } } : { day, keys: {} },
-    log: [...((state && state.log) || [])],
+    month,
+    log: state && state.month === month ? [...(state.log || [])] : [],
   };
+  const closed = state && state.month && state.month !== month && state.log && state.log.length ? { month: state.month, log: state.log } : null;
   const added = [];
   const fresh = [];
   const put = (group, key, name) => {
@@ -633,7 +637,7 @@ export function album(state, flights, now, maxLog = 2000) {
     fresh.push([Math.round(t / 1000), f.reg || f.label || '', f.code || '', f.special && f.special.kind !== 'emergency' ? cs.replace(/\d+[A-Z]?$/, '') : f.op || '']);
   }
   s.log = [...fresh.reverse(), ...s.log].slice(0, maxLog);
-  return { state: s, added };
+  return { state: s, added, closed };
 }
 
 /** Größeres von zwei Alben (Browser und Home Assistant) zusammenführen. */
@@ -651,7 +655,7 @@ export function mergeAlbum(a, b) {
     })
     .sort((x, y) => y[0] - x[0])
     .slice(0, Math.max((a.log || []).length, (b.log || []).length, 2000));
-  const out = { seen: a.seen, log };
+  const out = { seen: a.seen, month: a.month || b.month, log: a.month && b.month && a.month !== b.month ? a.log || [] : log };
   for (const g of ['types', 'ops', 'calls']) {
     out[g] = { ...(b[g] || {}) };
     for (const [k, e] of Object.entries(a[g] || {})) {
@@ -749,6 +753,11 @@ export function isRegular(reg, state, known = {}, min = 3) {
   if (known[reg]) return known[reg];
   const r = state && state[reg];
   return r && r.days.length >= min ? 'Stammgast' : null;
+}
+
+/** Monat als „2026-12“. */
+export function monthKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
 export function dayKey(d) {

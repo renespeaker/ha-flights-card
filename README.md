@@ -140,4 +140,4 @@ Im Tab „Album“ sammelt die Karte alles, was sie je im Umkreis gesehen hat: F
 
 Gespeichert wird das Album in Home Assistant bei deinem Benutzer (`frontend/set_user_data`, Datei `.storage/frontend.user_data_…`). Es übersteht damit Browser-Resets, ist auf allen Geräten mit demselben Benutzer gleich und steckt in jedem normalen Home-Assistant-Backup. Mit `album_storage: browser` bleibt es nur im Browser.
 
-Zusätzlich speichert das Album jede einzelne Sichtung mit Datum und Uhrzeit (Kennung, Typ, Airline bzw. Rufzeichen-Familie) – angezeigt wird diese Liste nicht. Behalten werden die letzten 2000 Sichtungen (`album_log`, bei rund 100 Flügen am Tag gut zwei bis drei Wochen, etwa 70 KB); erster Fund, letzter Fund und Anzahl je Eintrag bleiben für immer.
+Zusätzlich speichert das Album jede einzelne Sichtung mit Datum und Uhrzeit (Kennung, Typ, Airline bzw. Rufzeichen-Familie) – angezeigt wird diese Liste nicht. Der Verlauf liegt monatsweise unter eigenen Schlüsseln (`ha-flights-card.album.2026-12` …), bei rund 100 Flügen am Tag etwa 100 KB pro Monat; 10 MB reichen damit für mehrere Jahre. Die Karte schreibt höchstens alle fünf Minuten.

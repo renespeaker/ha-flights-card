@@ -358,4 +358,11 @@ test('Sammelalbum: neue Funde, jeder Flug einmal am Tag, Zusammenführen', () =>
   assert.deepEqual(r.state.log[0].slice(1), ['JOKER76', 'EUFI', 'JOKER']);
   assert.equal(r.state.log[0][0], Math.round(now.getTime() / 1000));
   assert.equal(album(r.state, [{ ...e, key: 'x' }], now, 2).state.log.length, 2);
+  // Neuer Monat: alter Verlauf kommt als closed zurück, der neue beginnt leer
+  const jan = album(r.state, [{ ...e, key: 'y' }], new Date('2027-01-01T09:00:00+01:00'));
+  assert.equal(jan.closed.month, '2026-12');
+  assert.equal(jan.closed.log.length, 3);
+  assert.equal(jan.state.month, '2027-01');
+  assert.equal(jan.state.log.length, 1);
+  assert.equal(jan.state.types.A320.count, 2);
 });

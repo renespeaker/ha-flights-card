@@ -33,6 +33,7 @@ import {
   learnedOver,
   overLog,
   dayKey,
+  monthKey,
   album,
   mergeAlbum,
 } from './logic.js';
@@ -506,8 +507,9 @@ class HaFlightsCard extends HTMLElement {
       this._save(FIELD_KEY, this._flog);
       this._save(REG_KEY, this._regs);
       this._over = overLog(this._over, flights, now, c.over_log);
-      const al = album(this._album, flights.filter((f) => f.km <= radius), now, Number(c.album_log) || 2000);
+      const al = album(this._album, flights.filter((f) => f.km <= radius), now);
       this._album = al.state;
+      if (al.closed) this._saveMonth(al.closed.month, al.closed.log);
       this._save(ALBUM_KEY, this._album);
       if (al.added.length) {
         this._albumNew = { t: Date.now(), items: [...al.added, ...((this._albumNew && Date.now() - this._albumNew.t < 600000 && this._albumNew.items) || [])].slice(0, 5) };
@@ -850,24 +852,36 @@ class HaFlightsCard extends HTMLElement {
   _syncAlbum() {
     const h = this._hass;
     if (!h || !h.callWS || this._config.album_storage === 'browser') return;
+    const month = (this._album && this._album.month) || monthKey(new Date());
     if (!this._albumLoaded) {
       this._albumLoaded = true;
-      h.callWS({ type: 'frontend/get_user_data', key: ALBUM_KEY })
-        .then((r) => {
-          this._album = mergeAlbum(this._album, r && r.value);
+      Promise.all([
+        h.callWS({ type: 'frontend/get_user_data', key: ALBUM_KEY }),
+        h.callWS({ type: 'frontend/get_user_data', key: `${ALBUM_KEY}.${month}` }),
+      ])
+        .then(([sum, log]) => {
+          const stored = sum && sum.value ? { ...sum.value, month, log: (log && log.value) || [] } : null;
+          this._album = mergeAlbum(this._album, stored);
           this._albumDirty = true;
           this._queue();
         })
         .catch(() => {});
       return;
     }
-    if (!this._albumDirty || Date.now() - (this._albumSaved || 0) < 60000) return;
+    // Höchstens alle 5 Minuten schreiben: Übersicht und der Verlauf des laufenden Monats getrennt
+    if (!this._albumDirty || Date.now() - (this._albumSaved || 0) < 300000) return;
     this._albumDirty = false;
     this._albumSaved = Date.now();
-    const { seen, ...keep } = this._album || {};
-    h.callWS({ type: 'frontend/set_user_data', key: ALBUM_KEY, value: keep }).catch(() => {
-      this._albumDirty = true;
-    });
+    const { seen, log, ...sum } = this._album || {};
+    h.callWS({ type: 'frontend/set_user_data', key: ALBUM_KEY, value: sum }).catch(() => (this._albumDirty = true));
+    this._saveMonth(month, log || []);
+  }
+
+  /** Verlauf eines Monats in Home Assistant ablegen (eigener Schlüssel je Monat, z. B. ha-flights-card.album.2026-12). */
+  _saveMonth(month, log) {
+    const h = this._hass;
+    if (!h || !h.callWS || this._config.album_storage === 'browser') return;
+    h.callWS({ type: 'frontend/set_user_data', key: `${ALBUM_KEY}.${month}`, value: log }).catch(() => (this._albumDirty = true));
   }
 
   /** Sammelalbum: Zahlen, neueste Funde, seltene Gäste. */
