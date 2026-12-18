@@ -178,7 +178,9 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .lab{fill:var(--text);font-size:12.5px;font-weight:700}
 .lab2{fill:var(--muted);font-size:11.5px}
 .empty{fill:var(--muted);font-size:14px}
-.chips{display:flex;gap:6px;min-width:0}
+.radar h2{flex:none}
+.chips{display:flex;gap:6px;min-width:0;margin-left:auto}
+.rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
 .chip b{font-weight:700;color:var(--muted)}
@@ -312,7 +314,7 @@ class HaFlightsCard extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="stage">
       <div class="card head" id="head"><div class="badge">${svg(PLANE)}</div><div class="htxt"><div class="ttl" id="ttl"></div><div class="sub" id="sub"></div></div>
         <div class="today"><div class="hd"><h2 id="thd"></h2><span class="r num" id="tr"></span></div><div class="stats num" id="stats"></div></div></div>
-      <div class="card radar"><div class="hd"><h2>Live-Radar</h2><span class="chips" id="chips"></span><span class="r num" id="rr"></span></div><svg id="rad" viewBox="0 0 740 470"></svg></div>
+      <div class="card radar"><div class="hd"><h2>Live-Radar</h2><span class="chips" id="chips"></span></div><svg id="rad" viewBox="0 0 740 470"></svg></div>
       <div class="card next" id="next"></div>
       <div class="card list"><div class="hd"><h2>Im Umkreis</h2><span class="r num" id="lr"></span></div><div id="rows"></div></div>
       <div class="card board">${a && (a.departures || a.arrivals)
@@ -321,7 +323,7 @@ class HaFlightsCard extends HTMLElement {
     </div>`;
     const root = this.shadowRoot;
     const $ = (id) => root.getElementById(id);
-    this._el = { stage: root.querySelector('.stage'), head: $('head'), ttl: $('ttl'), sub: $('sub'), thd: $('thd'), tr: $('tr'), stats: $('stats'), rr: $('rr'), chips: $('chips'), rad: $('rad'), next: $('next'), lr: $('lr'), rows: $('rows'), board: $('board'), br: $('br') };
+    this._el = { stage: root.querySelector('.stage'), head: $('head'), ttl: $('ttl'), sub: $('sub'), thd: $('thd'), tr: $('tr'), stats: $('stats'), chips: $('chips'), rad: $('rad'), next: $('next'), lr: $('lr'), rows: $('rows'), board: $('board'), br: $('br') };
     this._tab = a && a.departures ? 'departures' : 'arrivals';
     this._trails = new Map();
     this._log = this._load(LOG_KEY);
@@ -471,11 +473,10 @@ class HaFlightsCard extends HTMLElement {
     this._renderStats(flights, now);
 
     // Radar
-    e.rr.innerHTML = `Umkreis <b>${fmtNum(radius)} km</b> · aktualisiert ${esc(this._updated(now))}`;
     const count = {};
     for (const f of all) if (f.km <= radius) count[group(f)] = (count[group(f)] || 0) + 1;
     e.chips.innerHTML = GROUPS.map(([g, name]) => `<button class="chip ${g}${this._hide.has(g) ? ' off' : ''}" data-grp="${g}"><i></i>${name}<b>${count[g] || 0}</b></button>`).join('');
-    e.rad.innerHTML = this._radar(shown, home, radius, focus);
+    e.rad.innerHTML = this._radar(shown, home, radius, focus) + `<text class="rinfo" x="8" y="464">Umkreis ${fmtNum(radius)} km · aktualisiert ${esc(this._updated(now))}</text>`;
 
     // Nächstes / ausgewähltes Flugzeug
     e.next.innerHTML = this._nextCard(focus, now);
@@ -584,6 +585,7 @@ class HaFlightsCard extends HTMLElement {
       return `<text class="rl" x="${x}" y="${cy - 6}" text-anchor="end">${fmtNum(km, km % 1 ? 1 : 0)} km</text>`;
     }).join('');
     out += `<text class="cp" x="${cx + 8}" y="${M + 12}">N</text><text class="cp" x="${cx + 8}" y="${H - M - 2}">S</text><text class="cp" x="${Math.min(cx + R + 6, W - M - 10)}" y="${cy + 16}">O</text><text class="cp" x="${Math.max(cx - R - 14, M + 2)}" y="${cy + 16}">W</text>`;
+    take({ x: 0, y: H - 22, w: 250, h: 22 }); // Platz für „Umkreis … · aktualisiert …“ unten links
     // Zuhause und Flugzeug-Symbole zuerst als belegt merken, damit keine Schrift darüber liegt
     take({ x: cx - 4, y: cy - 4, w: 8, h: 8 });
     // Flugzeuge am Boden eines Platzes nicht einzeln zeichnen, sondern als Zahl am Platz (das ausgewählte bleibt sichtbar)
