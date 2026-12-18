@@ -126,6 +126,11 @@ test('Kopfzeile: normal, tief über uns, Notfall, leer', () => {
   assert.equal(ov.title, 'Tief über uns: LH1');
   ov = overview(list({ squawk: '7700' }), {});
   assert.equal(ov.level, 'emergency');
+  const g = enrich([normalize(fr24({ on_ground: 1, altitude: 0 }))], HOME);
+  ov = overview(g, {});
+  assert.equal(ov.title, 'Gerade kein Flugzeug in der Nähe');
+  assert.match(ov.sub, /^1 Flugzeug am Boden, am nächsten Eurowings EW582 · 3,1 km$/);
+  assert.equal(ov.focus.label, 'EW582');
   ov = overview([], {});
   assert.equal(ov.title, 'Gerade kein Flugzeug in der Nähe');
 });

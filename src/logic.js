@@ -324,6 +324,13 @@ export function overview(flights, opt = {}) {
   if (circ) return { level: 'special', title: `${circ.special ? circ.special.text : 'Hubschrauber'} kreist: ${circ.label}`, sub: desc(circ), focus: circ };
   if (low) return { level: 'low', title: `Tief über uns: ${low.label}`, sub: desc(low), focus: low };
   if (sp) return { level: 'special', title: `${sp.special.text} in der Nähe: ${sp.label}`, sub: desc(sp), focus: sp };
+  if (!near) {
+    const gnd = flights.filter((f) => f.ground);
+    if (gnd.length) {
+      const g = gnd[0];
+      return { level: 'normal', title: count, sub: `${gnd.length === 1 ? '1 Flugzeug' : `${gnd.length} Flugzeuge`} am Boden, am nächsten ${who(g)} · ${fmtKm(g.km)}`, focus: g };
+    }
+  }
   return { level: 'normal', title: count, sub: near ? `Am nächsten: ${desc(near)}` : opt.empty || 'Der Himmel ist frei.', focus: near || null };
 }
 

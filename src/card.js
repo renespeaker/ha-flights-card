@@ -24,7 +24,7 @@ import {
   isRegular,
 } from './logic.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
@@ -443,7 +443,7 @@ class HaFlightsCard extends HTMLElement {
     const field = a && this._fields.find((f) => (a.icao && f.icao === String(a.icao).toUpperCase()) || f.name === a.name);
     const wind = a && this._num(a.wind_direction);
     const rw = field ? runwayInUse(field, flights, wind) : null;
-    const rwStat = rw ? `<div><b>${esc(rw.name)}</b><small>Landungen aus ${esc(rw.approachFrom)}</small></div>` : '';
+    const rwStat = rw ? `<div><b>Bahn ${esc(rw.name)}</b><small>Anflug aus ${esc(rw.approachFrom)}</small></div>` : '';
     if (a && (a.on_time || a.delayed || a.canceled)) {
       const on = this._num(a.on_time);
       const late = this._num(a.delayed);
@@ -513,6 +513,8 @@ class HaFlightsCard extends HTMLElement {
       const [fx, fy] = pt(f);
       if (pts.length) out += `<polyline class="trail ${cls(f)}" points="${[...pts, [fx, fy]].map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')}"/>`;
     }
+    // Bei großem Radius nur die nächsten, besonderen und das ausgewählte Flugzeug beschriften.
+    const labelled = new Set(flights.filter((f) => f.km <= radius * 1.02).filter((f, i) => i < 8 || f.special || cls(f)).map((f) => f.key));
     for (const f of shown) {
       const [x, y] = pt(f);
       const c = cls(f);
@@ -523,7 +525,7 @@ class HaFlightsCard extends HTMLElement {
       const dest = f.to.iata || f.to.icao || '';
       const sub = f.ground ? 'am Boden' : `${fmtAlt(f.altM)}${trend(f) !== '–' ? ` ${trend(f)}` : ''}${dest ? ` · ${dest}` : ''}`;
       out += `<g class="ac ${c}${f.ground ? ' gnd' : ''}" data-key="${esc(f.key)}"><circle class="hit" cx="${x}" cy="${y}" r="18"/><g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${Math.round(f.track || 0)}) scale(${s})">${shapeSvg(f.shape, 'body')}</g>
-        <text class="lab" x="${lx}" y="${y - 3}" text-anchor="${anchor}">${esc(f.label)}</text><text class="lab2" x="${lx}" y="${y + 12}" text-anchor="${anchor}">${esc(sub)}</text></g>`;
+        ${labelled.has(f.key) ? `<text class="lab" x="${lx}" y="${y - 3}" text-anchor="${anchor}">${esc(f.label)}</text><text class="lab2" x="${lx}" y="${y + 12}" text-anchor="${anchor}">${esc(sub)}</text>` : ''}</g>`;
     }
     if (!shown.length) out += `<text class="empty" x="${cx}" y="${cy + 40}" text-anchor="middle">Gerade ist der Himmel frei.</text>`;
     return out;
@@ -546,7 +548,7 @@ class HaFlightsCard extends HTMLElement {
     const photo = f.photo && this._config.photos !== false
       ? `<img src="${esc(f.photo)}" alt="" referrerpolicy="no-referrer"><span class="tag">Foto: Flightradar24</span>`
       : `<svg viewBox="-16 -16 32 32">${shapeSvg(f.shape, 'body')}</svg>`;
-    return `<div class="hd"><h2>${sel ? 'Ausgewählt' : 'Am nächsten'}</h2><span class="r"><span class="pill acc num">${esc(fmtKm(f.km))}</span></span></div>
+    return `<div class="hd"><h2>${sel ? 'Ausgewählt' : f.ground ? 'Am Boden' : 'Am nächsten'}</h2><span class="r"><span class="pill acc num">${esc(fmtKm(f.km))}</span></span></div>
       <div class="photo">${photo}${f.special ? `<span class="pill sp ${f.special.kind === 'emergency' ? 'bad' : 'warn'}">${esc(f.special.text)}</span>` : ''}</div>
       <div class="fl"><b>${esc(f.label)}</b><span class="mu">${esc([f.airline || (/^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.model || f.code, f.reg !== f.label ? f.reg : ''].filter(Boolean).join(' · '))}</span></div>
       ${hasRoute
