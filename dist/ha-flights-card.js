@@ -182,7 +182,7 @@ const SPECIAL_CODES = {
   rescue: [
     'CHX', // Luftrettung (CHRISTOPH)
     'AMB', // Ambulanzflüge, z. B. DRF Luftrettung
-    'CHRISTOPH',
+    'CHRISTOPH', 'LIFELN', // Christoph-Rufname, Lifeliner-Rettungshubschrauber
   ],
   military: [
     'GAF', 'GAM', 'GNY', 'DCN', 'PCT', 'OCC', // Luftwaffe/Flugbereitschaft, Heer, Marine, Bundeswehr
