@@ -1363,7 +1363,9 @@ class HaFlightsCard extends HTMLElement {
     const inR = shown.filter((f) => f.km <= radius);
     const list = [...inR.filter((f) => !f.ground), ...inR.filter((f) => f.ground)];
     const lg = this._log;
-    e.lr.innerHTML = `<b>${list.filter((f) => !f.ground).length}</b> in der Luft${lg ? ` · heute <b>${fmtNum(lg.count)}</b> gesehen${lg.lowest ? ` · am tiefsten über uns ${esc(fmtAlt(lg.lowest.alt))} (${esc(lg.lowest.label)})` : ''}` : ''}`;
+    // Tiefster Überflug = derselbe Maßstab wie „Heute über uns“ (direkt über uns, unter 3.000 m)
+    const low = this._lowOver(now);
+    e.lr.innerHTML = `<b>${list.filter((f) => !f.ground).length}</b> in der Luft${lg ? ` · heute <b>${fmtNum(lg.count)}</b> gesehen` : ''}${low ? ` · am tiefsten über uns ${esc(fmtAlt(low.alt))} (${esc(low.label)})` : ''}`;
     e.rows.innerHTML = list.length
       ? `<table class="num"><colgroup><col style="width:105px"><col style="width:150px"><col><col style="width:112px"><col style="width:88px"><col style="width:92px"></colgroup>
         <tr><th>Flug</th><th>Airline · Typ</th><th>Route</th><th class="r">Höhe</th><th class="r">Tempo</th><th class="r">Entfernung</th></tr>
@@ -1426,7 +1428,7 @@ class HaFlightsCard extends HTMLElement {
     e.tr.textContent = rw ? `Betriebsrichtung ${field.name}` : '';
     e.stats.innerHTML = [
       `<div><b>${fmtNum(lg ? lg.count : 0)}</b><small>Flugzeuge gesehen</small></div>`,
-      lg && lg.lowest ? `<div><b>${esc(fmtAlt(lg.lowest.alt))}</b><small>tiefster · ${esc(lg.lowest.label)}</small></div>` : '',
+      this._lowOver(now) ? `<div><b>${esc(fmtAlt(this._lowOver(now).alt))}</b><small>tiefster · ${esc(this._lowOver(now).label)}</small></div>` : '',
       lg ? `<div><b>${fmtNum(Object.keys(lg.types || {}).length)}</b><small>Typen</small></div>` : '',
       rwStat,
     ].join('');
@@ -1654,6 +1656,12 @@ class HaFlightsCard extends HTMLElement {
         <div><small>${f.vs === null || Math.abs(f.vs) < 1 ? 'Steigrate' : f.vs < 0 ? 'Sinkt' : 'Steigt'}</small><b>${f.vs === null ? '–' : `${f.vs > 0 ? '+' : ''}${fmtNum(f.vs, Math.abs(f.vs) < 10 ? 1 : 0)}<em>m/s</em>`}</b></div>
         ${dep ? `<div><small>Abflug</small><b>${clock(dep)}${late >= 5 ? `<em>+${late} min</em>` : ''}</b></div>` : `<div><small>Kurs</small><b>${f.track === null ? '–' : `${Math.round(f.track)}°`}</b></div>`}
       </div>${this._overBox(now)}${field}`;
+  }
+
+  /** Tiefster Überflug heute (aus „Heute über uns“), sonst null. */
+  _lowOver(now) {
+    const ev = this._over && this._over.day === dayKey(now) ? this._over.events : [];
+    return ev.reduce((m, x) => (x.alt !== null && (!m || x.alt < m.alt) ? x : m), null);
   }
 
   /** „Heute über uns“: die letzten Überflüge mit Uhrzeit, Höhe und Art. */
