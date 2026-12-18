@@ -117,6 +117,10 @@ Farben je Art: Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Cargo braun,
 
 Fliegt etwas tief über das Zuhause (`low`) oder zeigt sein Kurs innerhalb der nächsten Minuten direkt auf uns zu (`approach`), leuchtet der Kopf der Karte auf und nennt es: „Kommt auf uns zu: D-EMFT · in etwa 2 Minuten direkt über uns“. Im Radar zeigt eine gestrichelte Linie, wo es vorbeikommt.
 
+## Flugplätze antippen
+
+Ein Tipp auf einen Flugplatz im Radar zeigt rechts dessen Lage: Betriebsrichtung, Flugzeuge am Boden und in der Platzrunde, Starts und Landungen heute (beim Flughafen Abflüge und Verspätungen). Nach 30 Sekunden springt die Karte zurück.
+
 ## Heute über uns
 
 Unter „Am nächsten“ führt die Karte ein Tageslogbuch aller Flüge, die direkt über das Zuhause kamen (Standard: näher als 1,5 km und unter 3000 m; einstellbar mit `over_log: { distance_km, altitude_m }`), mit Uhrzeit, Typ, Höhe und Art. Das Foto ist klein und wird per Tipp groß.

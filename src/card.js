@@ -35,7 +35,7 @@ import {
   dayKey,
 } from './logic.js';
 
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
@@ -136,8 +136,9 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .today{width:470px;flex:none;background:var(--inner);border-radius:10px;padding:8px 14px}
 .today .hd{min-height:20px}
 .today h2{font-size:11px}
-.stats{display:flex;gap:18px;margin-top:6px}
+.stats{display:grid;grid-template-columns:.8fr 1.25fr .8fr 1.15fr;gap:10px;margin-top:6px}
 .stats div{display:flex;flex-direction:column;min-width:0}
+.stats small{overflow:hidden;text-overflow:ellipsis}
 .stats b{font-size:20px;font-weight:800;white-space:nowrap}
 .stats small{font-size:11.5px;color:var(--muted);white-space:nowrap}
 
@@ -152,6 +153,8 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .af line{stroke:var(--border);stroke-width:5;stroke-linecap:round}
 .af circle{fill:none;stroke:var(--border);stroke-width:2}
 .af text{fill:var(--muted);font-size:11px;font-weight:600}
+.af{cursor:pointer}.af .hit{fill:transparent}
+.af.on line{stroke:var(--accent)}.af.on circle:not(.hit){stroke:var(--accent)}.af.on text{fill:var(--text)}
 .trail{fill:none;stroke:var(--muted);stroke-width:2;stroke-dasharray:2 4;opacity:.7;stroke-linecap:round}
 .trail.sel{stroke:var(--text);opacity:1}
 .trail.sp{stroke:var(--warn);opacity:1}
@@ -197,7 +200,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .ovr{display:flex;align-items:center;gap:10px;height:32px;border-top:1px solid var(--line)}
 .ovr .t{width:44px;font-weight:700}
 .ovr .d{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ovr .a{width:64px;text-align:right;color:var(--muted)}
+.ovr .a{width:64px;text-align:right;color:var(--muted);white-space:nowrap}.ovr .a.w{width:auto}
 .rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
@@ -221,7 +224,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .photo{height:96px;width:150px;flex:none;cursor:pointer;border-radius:10px;background:linear-gradient(180deg,#9EC3E6 0%,#D7E7F4 70%,#C9D3DB 100%);position:relative;overflow:hidden}
 :host([data-theme="dark"]) .photo{background:linear-gradient(180deg,#2B4660 0%,#43627C 70%,#3A444D 100%)}
 .photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.photo.big{position:absolute;left:14px;right:14px;top:48px;bottom:14px;height:auto;z-index:5;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.photo.big{position:absolute;left:14px;right:14px;top:48px;bottom:14px;height:auto;width:auto;z-index:5;box-shadow:0 8px 30px rgba(0,0,0,.35)}
 .photo.big img{object-fit:contain;background:#000}
 .photo .zm{position:absolute;right:8px;bottom:8px;width:24px;height:24px;border-radius:6px;background:rgba(0,0,0,.45);color:#fff;display:grid;place-items:center;font-size:14px}
 .photo svg{position:absolute;left:50%;top:50%;width:76px;height:76px;transform:translate(-50%,-50%);fill:#F4F6F8;filter:drop-shadow(0 4px 6px rgba(0,0,0,.25))}
@@ -405,9 +408,15 @@ class HaFlightsCard extends HTMLElement {
   }
 
   _onClick(ev) {
-    const t = ev.target.closest('[data-key],[data-tab],[data-grp],[data-zoom]');
+    const t = ev.target.closest('[data-key],[data-tab],[data-grp],[data-zoom],[data-field]');
     if (!t) return;
-    if (t.dataset.zoom) {
+    if (t.dataset.field) {
+      this._selField = t.dataset.field === this._selField ? null : t.dataset.field;
+      this._sel = null;
+      this._selAt = Date.now();
+      clearTimeout(this._selT);
+      if (this._selField) this._selT = setTimeout(() => this._queue(), SELECT_MS + 200);
+    } else if (t.dataset.zoom) {
       // Foto groß über der Karte „Am nächsten“; nach 20 s oder per Tipp wieder klein
       this._zoom = !this._zoom;
       clearTimeout(this._zoomT);
@@ -422,6 +431,7 @@ class HaFlightsCard extends HTMLElement {
       this.shadowRoot.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === this._tab));
     } else {
       this._sel = t.dataset.key === this._sel ? null : t.dataset.key;
+      this._selField = null;
       this._selAt = Date.now();
       clearTimeout(this._selT);
       if (this._sel) this._selT = setTimeout(() => this._queue(), SELECT_MS + 200);
@@ -520,10 +530,14 @@ class HaFlightsCard extends HTMLElement {
     e.rad.innerHTML = this._radar(shown, home, radius, focus) + `<text class="rinfo" x="8" y="464">Umkreis ${fmtNum(radius)} km · aktualisiert ${esc(this._updated(now))}</text>`;
 
     // Nächstes / ausgewähltes Flugzeug
-    e.next.innerHTML = this._nextCard(focus, now);
+    if (this._selField && Date.now() - this._selAt > SELECT_MS) this._selField = null;
+    const selField = this._selField && this._fields.find((x) => x.name === this._selField);
+    e.next.innerHTML = selField ? this._fieldCard(selField, flights, now) : this._nextCard(focus, now);
 
     // Liste
-    const list = shown.filter((f) => f.km <= radius);
+    // In der Luft zuerst, danach am Boden (sonst füllen geparkte Flieger am Flughafen die Liste)
+    const inR = shown.filter((f) => f.km <= radius);
+    const list = [...inR.filter((f) => !f.ground), ...inR.filter((f) => f.ground)];
     const lg = this._log;
     e.lr.innerHTML = `<b>${list.filter((f) => !f.ground).length}</b> in der Luft${lg ? ` · heute <b>${fmtNum(lg.count)}</b> gesehen${lg.lowest ? ` · tiefster ${esc(fmtAlt(lg.lowest.alt))} (${esc(lg.lowest.label)})` : ''}` : ''}`;
     e.rows.innerHTML = list.length
@@ -565,15 +579,15 @@ class HaFlightsCard extends HTMLElement {
     const rw = field ? runwayInUse(field, flights, wind) : null;
     this._rw = rw;
     this._airField = field;
-    const rwStat = rw ? `<div><b>Bahn ${esc(rw.name)}</b><small>Anflug aus ${esc(rw.approachFrom)}</small></div>` : '';
+    const rwStat = rw ? `<div><b>${esc(rw.name)}</b><small>Bahn · Anflug aus ${esc(compass(rw.heading + 180, true))}</small></div>` : '';
     if (a && (a.on_time || a.delayed || a.canceled)) {
       const on = this._num(a.on_time);
       const late = this._num(a.delayed);
       const canc = this._num(a.canceled);
       const avg = this._num(a.delay_average);
       const pct = on !== null && late !== null && on + late > 0 ? Math.round((on / (on + late)) * 100) : null;
-      e.thd.textContent = `Flughafen ${a.name || ''} heute`;
-      e.tr.textContent = a.stats_label || 'Abflüge';
+      e.thd.textContent = `Flughafen ${a.name || ''} heute · ${a.stats_label || 'Abflüge'}`;
+      e.tr.textContent = '';
       e.stats.innerHTML = [
         pct !== null ? `<div><b style="color:var(--good)">${pct} %</b><small>pünktlich</small></div>` : '',
         late !== null ? `<div><b style="color:var(--warn)">${fmtNum(late)}</b><small>verspätet${avg ? ` · Ø ${fmtNum(avg)} min` : ''}</small></div>` : '',
@@ -628,7 +642,10 @@ class HaFlightsCard extends HTMLElement {
       return `<text class="rl" x="${x}" y="${cy - 6}" text-anchor="end">${fmtNum(km, km % 1 ? 1 : 0)} km</text>`;
     }).join('');
     out += `<text class="cp" x="${cx + 8}" y="${M + 12}">N</text><text class="cp" x="${cx + 8}" y="${H - M - 2}">S</text><text class="cp" x="${Math.min(cx + R + 6, W - M - 10)}" y="${cy + 16}">O</text><text class="cp" x="${Math.max(cx - R - 14, M + 2)}" y="${cy + 16}">W</text>`;
-    take({ x: 0, y: H - 22, w: 250, h: 22 }); // Platz für „Umkreis … · aktualisiert …“ unten links
+    take({ x: 0, y: H - 22, w: 250, h: 22 });
+    // Himmelsrichtungen freihalten
+    take({ x: cx + 4, y: M, w: 14, h: 16 });
+    take({ x: cx + 4, y: H - M - 14, w: 14, h: 14 }); // Platz für „Umkreis … · aktualisiert …“ unten links
     // Zuhause und Flugzeug-Symbole zuerst als belegt merken, damit keine Schrift darüber liegt
     take({ x: cx - 4, y: cy - 4, w: 8, h: 8 });
     // Flugzeuge am Boden eines Platzes nicht einzeln zeichnen, sondern als Zahl am Platz (das ausgewählte bleibt sichtbar)
@@ -679,7 +696,7 @@ class HaFlightsCard extends HTMLElement {
           break;
         }
       }
-      afOut += `<g class="af">${lines}${lab}</g>`;
+      afOut += `<g class="af${this._selField === f.name ? ' on' : ''}" data-field="${esc(f.name)}"><circle class="hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="20"/>${lines}${lab}</g>`;
     }
     out += afOut;
     out += `<circle class="home" cx="${cx}" cy="${cy}" r="2.5"/>`;
@@ -712,7 +729,7 @@ class HaFlightsCard extends HTMLElement {
       const edge = !inView(x, y);
       if (edge) [x, y] = [Math.min(Math.max(x, M + 10), W - M - 10), Math.min(Math.max(y, M + 10), H - M - 10)];
       const dest = f.to.iata || f.to.icao || '';
-      const sub = `${edge ? `${fmtKm(f.km)} ${compass(bearing(home, f))} · ` : ''}${f.ground ? 'am Boden' : `${fmtAlt(f.altM)}${trend(f) !== '–' ? ` ${trend(f)}` : ''}${dest ? ` · ${dest}` : ''}`}`;
+      const sub = `${edge ? `${fmtKm(f.km)} ${compass(bearing(home, f), true)} · ` : ''}${f.ground ? 'am Boden' : `${fmtAlt(f.altM)}${trend(f) !== '–' ? ` ${trend(f)}` : ''}${dest ? ` · ${dest}` : ''}`}`;
       const w = Math.max(textW(f.label, 7.8), textW(sub, 6.5));
       const h = 30;
       const g = isSel(f) ? 19 : this._config.markers === 'silhouettes' ? 13 : 10;
@@ -727,7 +744,15 @@ class HaFlightsCard extends HTMLElement {
         [x - w / 2, y - 12 - h, 'middle'],
       ];
       let spot = spots.find(([bx, by]) => !hits({ x: bx, y: by, w, h }));
-      if (!spot && prio(f) <= 1) spot = x < cx ? spots[0] : spots[1];
+      if (!spot && prio(f) <= 1) {
+        // Ausgewähltes/Notfall immer beschriften: im Bild bleiben und so wenig wie möglich verdecken
+        const cost = ([bx, by]) => {
+          const b = { x: bx, y: by, w, h };
+          const out = b.x < M || b.y < M || b.x + b.w > W - M || b.y + b.h > H - M ? 100 : 0;
+          return out + boxes.filter((o) => b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y).length;
+        };
+        spot = [...spots].sort((a, b2) => cost(a) - cost(b2))[0];
+      }
       if (!spot) continue;
       const [bx, by, a] = spot;
       take({ x: bx, y: by, w, h });
@@ -805,6 +830,32 @@ class HaFlightsCard extends HTMLElement {
     const ov = this._over && this._over.day === dayKey(now) ? this._over.events : [];
     const rows = ov.slice(0, 4).map((x) => `<div class="ovr num"><span class="t">${clock(new Date(x.t))}</span><span class="d">${esc(x.label)} <span class="mu">${esc(x.type)}</span></span>${x.kind && KIND_PILL[x.kind] ? `<span class="pill ${KIND_PILL[x.kind]}">${esc({ police: 'Polizei', rescue: 'Rettung', adac: 'ADAC', military: 'Militär', emergency: 'Notfall' }[x.kind] || 'Sonderflug')}</span>` : ''}<span class="a">${esc(fmtAlt(x.alt))}</span></div>`).join('');
     return `<div class="obox"><div class="hd"><h2>Heute über uns</h2><span class="r num"><b>${ov.length}</b> ${ov.length === 1 ? 'Überflug' : 'Überflüge'}</span></div>${rows || '<div class="mu">Heute ist noch nichts direkt über uns geflogen.</div>'}</div>`;
+  }
+
+  /** Angetippter Flugplatz: Betriebsrichtung, am Boden, in der Platzrunde, heute. */
+  _fieldCard(fd, flights, now) {
+    const a = this._config.airport;
+    const isAirport = a && ((a.icao && fd.icao === String(a.icao).toUpperCase()) || a.name === fd.name);
+    const wind = isAirport ? this._num(a.wind_direction) : null;
+    const rw = runwayInUse(fd, flights, wind);
+    const gnd = flights.filter((f) => f.ground && distKm(fd, f) <= 3);
+    const air = flights.filter((f) => !f.ground && distKm(fd, f) <= fd.radius && f.altM !== null && f.altM <= fd.ceiling + 300);
+    const lg = this._flog[fd.name] && this._flog[fd.name].day === dayKey(now) ? this._flog[fd.name] : null;
+    const home = this._home();
+    const km = home ? distKm(home, fd) : null;
+    const row = (f, st) => `<div class="ovr num" data-key="${esc(f.key)}"><span class="d">${esc(f.label)} <span class="mu">${esc([f.airline, f.model || f.code].filter(Boolean).join(' · '))}</span></span><span class="a w">${esc(st)}</span></div>`;
+    const rows = [...air.map((f) => row(f, `${fmtAlt(f.altM)} ${trend(f)}`)), ...gnd.map((f) => row(f, 'am Boden'))].slice(0, 7).join('');
+    return `<div class="hd"><h2>Flugplatz</h2><span class="r">${km !== null ? `<span class="pill acc num">${esc(fmtKm(km))}</span>` : ''}</span></div>
+      <div class="who"><b>${esc(fd.name)}</b><span class="mu">${esc([fd.icao, fd.iata].filter(Boolean).join(' · '))}</span></div>
+      <div class="route"><div class="ap solo"><b>${rw ? `Bahn ${esc(rw.name)}` : fd.runways.length ? 'Betriebsrichtung offen' : 'Keine Bahn hinterlegt'}</b><small>${esc(rw ? `Anflug aus ${compass(rw.heading + 180, true)} · Start nach ${compass(rw.heading, true)} · laut ${rw.how}` : 'Noch kein Verkehr am Platz')}</small></div></div>
+      <div class="kv num">
+        <div><small>Am Boden</small><b>${gnd.length}</b></div>
+        <div><small>In der Luft</small><b>${air.length}</b></div>
+        ${lg || !isAirport
+          ? `<div><small>Starts heute</small><b>${lg ? lg.starts : '–'}</b></div><div><small>Landungen</small><b>${lg ? lg.landings : '–'}</b></div>`
+          : `<div><small>Abflüge heute</small><b>${[this._num(a.on_time), this._num(a.delayed), this._num(a.canceled)].reduce((x, y) => x + (y || 0), 0) || '–'}</b></div><div><small>Verspätet</small><b>${this._num(a.delayed) ?? '–'}</b></div>`}
+      </div>
+      <div class="obox"><div class="hd"><h2>Am Platz</h2></div>${rows || '<div class="mu">Gerade ist hier niemand unterwegs.</div>'}</div>`;
   }
 
   _fieldBox(field, now) {

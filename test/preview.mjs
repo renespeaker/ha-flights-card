@@ -125,6 +125,9 @@ for (const [file, dark] of shots) {
     el.setConfig(${JSON.stringify({ ...CONFIG, theme: dark ? 'dark' : 'light', ...(process.env.MARKERS ? { markers: process.env.MARKERS } : {}) })});
     document.getElementById('w').appendChild(el);
     el.hass = ${JSON.stringify(makeHass(dark))};
+    ${process.env.FIELD ? `el._selField = ${JSON.stringify(process.env.FIELD)}; el._selAt = Date.now() + 1e9;` : ''}
+    ${process.env.ZOOM ? 'el._zoom = true;' : ''}
+    el._queue();
     </script></body></html>`);
   await page.waitForTimeout(1200);
   await page.screenshot({ path: file });
