@@ -38,7 +38,7 @@ import {
   mergeAlbum,
 } from './logic.js';
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
@@ -205,7 +205,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .ovr .t{width:44px;font-weight:700}
 .ovr .d{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ovr .a{width:64px;text-align:right;color:var(--muted);white-space:nowrap}.ovr .a.w{width:auto}
-.alst{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:4px}.alst div{background:var(--inner);border-radius:10px;padding:6px 10px}.alst b{font-size:18px;font-weight:800;display:block}.alst small{font-size:11.5px;color:var(--muted)}
+.alst{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:4px}.alst div{background:var(--inner);border-radius:10px;padding:6px 10px}.alst b{font-size:18px;font-weight:800;display:block}.alst small{font-size:11.5px;color:var(--muted)}
 .rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
@@ -507,7 +507,7 @@ class HaFlightsCard extends HTMLElement {
       this._save(FIELD_KEY, this._flog);
       this._save(REG_KEY, this._regs);
       this._over = overLog(this._over, flights, now, c.over_log);
-      const al = album(this._album, flights.filter((f) => f.km <= radius), now);
+      const al = album(this._album, flights.filter((f) => f.km <= radius), now, undefined, this._fields);
       this._album = al.state;
       if (al.closed) this._saveMonth(al.closed.month, al.closed.log);
       this._save(ALBUM_KEY, this._album);
@@ -536,7 +536,7 @@ class HaFlightsCard extends HTMLElement {
     e.head.dataset.kind = ov.level === 'special' && ov.focus && ov.focus.special ? ov.focus.special.kind : '';
     e.ttl.textContent = ov.title;
     const fresh = this._albumNew && Date.now() - this._albumNew.t < 600000 ? this._albumNew.items : null;
-    e.sub.textContent = ov.level === 'normal' && fresh ? `Neu im Album: ${fresh.map((x) => (x.group === 'calls' ? `${x.key} (${x.name})` : x.name || x.key)).join(', ')} · ${ov.sub}` : ov.sub;
+    e.sub.textContent = ov.level === 'normal' && fresh ? `Neu im Album: ${fresh.map((x) => (x.group === 'calls' ? `${x.key} (${x.name})` : x.group === 'fields' ? `Besuch aus ${x.name}` : x.name || x.key)).join(', ')} · ${ov.sub}` : ov.sub;
     this._renderStats(flights, now);
 
     // Radar
@@ -681,6 +681,7 @@ class HaFlightsCard extends HTMLElement {
     // Flugplätze mit Bahnen; Name unten, oben, rechts oder links – wo Platz ist
     let afOut = '';
     for (const f of this._fields) {
+      if (!f.radar) continue;
       const [x, y] = pt(f);
       if (!inView(x, y)) continue;
       const rws = [...new Set(f.runways.map((r) => r % 180))];
@@ -887,7 +888,7 @@ class HaFlightsCard extends HTMLElement {
   /** Sammelalbum: Zahlen, neueste Funde, seltene Gäste. */
   _albumView(now) {
     const al = this._album || {};
-    const groups = [['calls', 'Sonder-Rufzeichen'], ['types', 'Typen'], ['ops', 'Airlines']];
+    const groups = [['calls', 'Rufzeichen'], ['types', 'Typen'], ['ops', 'Airlines'], ['fields', 'Flugplätze']];
     const all = groups.flatMap(([g, gname]) => Object.entries(al[g] || {}).map(([k, x]) => ({ g, gname, k, ...x })));
     if (!all.length) return '<div class="nolist">Das Album ist noch leer. Jeder neue Typ, jede Airline und jedes besondere Rufzeichen im Umkreis kommt hier hinein.</div>';
     const today = dayKey(now);

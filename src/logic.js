@@ -457,6 +457,7 @@ export function airfields(list) {
       lon: num(a.longitude ?? a.lon),
       runways: (a.runways || []).map((r) => num(r)).filter((r) => r !== null),
       watch: !!a.watch,
+      radar: a.radar !== false,
       radius: num(a.radius_km) ?? 4,
       ceiling: num(a.ceiling_m) ?? 900,
     }))
@@ -601,7 +602,7 @@ export function overLog(state, flights, now, opt = {}) {
  * damit die Karte ihn getrennt ablegt.
  * Gibt { state, added: [{ group, key, name }], closed: { month, log } | null } zurück.
  */
-export function album(state, flights, now, maxLog = 50000) {
+export function album(state, flights, now, maxLog = 50000, fields = []) {
   const month = monthKey(now);
   const day = dayKey(now);
   const t = now.getTime();
@@ -609,6 +610,7 @@ export function album(state, flights, now, maxLog = 50000) {
     types: { ...((state && state.types) || {}) },
     ops: { ...((state && state.ops) || {}) },
     calls: { ...((state && state.calls) || {}) },
+    fields: { ...((state && state.fields) || {}) },
     seen: state && state.seen && state.seen.day === day ? { day, keys: { ...state.seen.keys } } : { day, keys: {} },
     month,
     log: state && state.month === month ? [...(state.log || [])] : [],
@@ -634,6 +636,10 @@ export function album(state, flights, now, maxLog = 50000) {
       const fam = cs.replace(/\d+[A-Z]?$/, '') || f.op;
       put('calls', fam, f.special.text);
     } else if (f.op && f.airline) put('ops', f.op.toUpperCase(), f.airline);
+    // Besuch von einem der eingetragenen Flugplätze (Start oder Ziel dort)
+    for (const fd of fields) {
+      if (fd.icao && (f.from.icao === fd.icao || f.to.icao === fd.icao)) put('fields', fd.icao, fd.name);
+    }
     fresh.push([Math.round(t / 1000), f.reg || f.label || '', f.code || '', f.special && f.special.kind !== 'emergency' ? cs.replace(/\d+[A-Z]?$/, '') : f.op || '']);
   }
   s.log = [...fresh.reverse(), ...s.log].slice(0, maxLog);
@@ -656,7 +662,7 @@ export function mergeAlbum(a, b) {
     .sort((x, y) => y[0] - x[0])
     .slice(0, Math.max((a.log || []).length, (b.log || []).length, 2000));
   const out = { seen: a.seen, month: a.month || b.month, log: a.month && b.month && a.month !== b.month ? a.log || [] : log };
-  for (const g of ['types', 'ops', 'calls']) {
+  for (const g of ['types', 'ops', 'calls', 'fields']) {
     out[g] = { ...(b[g] || {}) };
     for (const [k, e] of Object.entries(a[g] || {})) {
       const o = out[g][k];

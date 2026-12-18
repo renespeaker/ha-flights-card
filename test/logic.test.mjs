@@ -366,3 +366,14 @@ test('Sammelalbum: neue Funde, jeder Flug einmal am Tag, Zusammenführen', () =>
   assert.equal(jan.state.log.length, 1);
   assert.equal(jan.state.types.A320.count, 2);
 });
+
+test('Sammelalbum: Besuche von eingetragenen Flugplätzen, auch ohne Radar-Anzeige', () => {
+  const now = new Date('2026-12-18T12:00:00+01:00');
+  const fields = airfields([{ name: 'Musterfeld', icao: 'EDXX', latitude: 51.0, longitude: 10.0, radar: false }]);
+  assert.equal(fields[0].radar, false);
+  const g = { key: 'g', label: 'D-EXMP', reg: 'D-EXMP', code: 'C172', model: 'Cessna 172', from: { icao: 'EDXX' }, to: { icao: '' }, special: null };
+  const r = album(null, [g, { ...g, key: 'h', from: { icao: 'EDXM' } }], now, undefined, fields);
+  assert.equal(r.state.fields.EDXX.count, 1);
+  assert.ok(r.added.some((x) => x.group === 'fields' && x.name === 'Musterfeld'));
+  assert.equal(mergeAlbum(r.state, { fields: { EDXX: { name: 'Musterfeld', first: 1, last: 2, count: 4 } } }).fields.EDXX.count, 4);
+});
