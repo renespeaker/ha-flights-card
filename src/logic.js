@@ -213,10 +213,12 @@ export const SPECIAL_CODES = {
     'CHX', // Luftrettung (CHRISTOPH)
     'AMB', // Ambulanzflüge, z. B. DRF Luftrettung
     'CHRISTOPH', 'LIFELN', // Christoph-Rufname, Lifeliner-Rettungshubschrauber
+    'RESQ', // SAR-Hubschrauber der Bundeswehr (z. B. RESQ41)
   ],
   military: [
     'GAF', 'GAM', 'GNY', 'DCN', 'PCT', 'OCC', // Luftwaffe/Flugbereitschaft, Heer, Marine, Bundeswehr
     'NAG', 'NATO', 'MMF', // NATO AWACS, Multinational MRTT Fleet
+    'JOKER', // Rufzeichen der Luftwaffe (z. B. Platzrunden in Nörvenich)
     'RCH', 'AIO', 'PAT', 'CNV', 'SPAR', 'SAM', 'VALOR', 'FORTE', 'HOMER', 'JAKE', 'DUKE', // USA
     'RRR', 'RFR', 'ASCOT', // Royal Air Force
     'CFC', 'ASY', // Kanada, Australien
@@ -276,6 +278,7 @@ export const CARGO_CODES = [
   'DHK', 'BCS', 'DHX', 'DAE', 'EAT', 'DHL', // DHL (European Air Transport Leipzig, DHL Air UK …)
   'UPS', 'FDX', 'TAY', 'ABR', 'SWN', 'BOX', 'GEC', 'CLX', 'ICV', 'MPH', 'CKS', 'GTI', 'PAC', 'NCA', 'ABW', 'CLU',
   'AHK', 'CAO', 'CKK', 'CSS', 'SQC', 'KZR', 'TPA', 'NPT', 'RCF', 'MNB', 'BSC', 'LCO', 'QAC', 'ETC', 'CHG', 'JOS',
+  'SRR', 'SRN', 'SAR', 'CGF', // Star Air (UPS), SprintAir, Cargo Air – oft in Köln/Bonn
 ];
 
 /** Frachtflug? Am Kürzel, am Airline-Namen oder an Frachter-Typen („767-300F“, „Freighter“). */
@@ -590,6 +593,80 @@ export function overLog(state, flights, now, opt = {}) {
 }
 
 /**
+ * Sammelalbum: jeder Typ, jede Airline und jedes besondere Rufzeichen, das die Karte je im Umkreis gesehen hat.
+ * state: { types: {CODE: e}, ops: {ICAO: e}, calls: {WORT: e}, seen: {day, keys: {flugKey: true}} }
+ * mit e = { name, first, last, count }; count zählt jeden Flug einmal am Tag.
+ * Dazu log: jede Sichtung des laufenden Monats (month, „2026-12“) mit Zeit (Unix-Sekunden), Kennung, Typ
+ * und Betreiber/Rufzeichen-Familie, neueste zuerst. Beginnt ein neuer Monat, kommt der alte Verlauf als closed zurück,
+ * damit die Karte ihn getrennt ablegt.
+ * Gibt { state, added: [{ group, key, name }], closed: { month, log } | null } zurück.
+ */
+export function album(state, flights, now, maxLog = 50000) {
+  const month = monthKey(now);
+  const day = dayKey(now);
+  const t = now.getTime();
+  const s = {
+    types: { ...((state && state.types) || {}) },
+    ops: { ...((state && state.ops) || {}) },
+    calls: { ...((state && state.calls) || {}) },
+    seen: state && state.seen && state.seen.day === day ? { day, keys: { ...state.seen.keys } } : { day, keys: {} },
+    month,
+    log: state && state.month === month ? [...(state.log || [])] : [],
+  };
+  const closed = state && state.month && state.month !== month && state.log && state.log.length ? { month: state.month, log: state.log } : null;
+  const added = [];
+  const fresh = [];
+  const put = (group, key, name) => {
+    if (!key) return;
+    const e = s[group][key];
+    if (!e) {
+      s[group][key] = { name, first: t, last: t, count: 1 };
+      added.push({ group, key, name });
+    } else s[group][key] = { ...e, name: e.name || name, last: t, count: e.count + 1 };
+  };
+  for (const f of flights) {
+    if (s.seen.keys[f.key]) continue;
+    s.seen.keys[f.key] = true;
+    if (f.code) put('types', f.code.toUpperCase(), f.model || f.code);
+    const cs = (f.callsign || '').replace(/\s/g, '').toUpperCase();
+    if (f.special && f.special.kind !== 'emergency') {
+      // Rufzeichen-Familie: JOKER75 → JOKER, BPO160 → BPO
+      const fam = cs.replace(/\d+[A-Z]?$/, '') || f.op;
+      put('calls', fam, f.special.text);
+    } else if (f.op && f.airline) put('ops', f.op.toUpperCase(), f.airline);
+    fresh.push([Math.round(t / 1000), f.reg || f.label || '', f.code || '', f.special && f.special.kind !== 'emergency' ? cs.replace(/\d+[A-Z]?$/, '') : f.op || '']);
+  }
+  s.log = [...fresh.reverse(), ...s.log].slice(0, maxLog);
+  return { state: s, added, closed };
+}
+
+/** Größeres von zwei Alben (Browser und Home Assistant) zusammenführen. */
+export function mergeAlbum(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  // Sichtungen beider Seiten vereinen (gleiche Zeit + Kennung nur einmal), neueste zuerst
+  const seenLog = new Set();
+  const log = [...(a.log || []), ...(b.log || [])]
+    .filter((x) => {
+      const k = `${x[0]}|${x[1]}`;
+      if (seenLog.has(k)) return false;
+      seenLog.add(k);
+      return true;
+    })
+    .sort((x, y) => y[0] - x[0])
+    .slice(0, Math.max((a.log || []).length, (b.log || []).length, 2000));
+  const out = { seen: a.seen, month: a.month || b.month, log: a.month && b.month && a.month !== b.month ? a.log || [] : log };
+  for (const g of ['types', 'ops', 'calls']) {
+    out[g] = { ...(b[g] || {}) };
+    for (const [k, e] of Object.entries(a[g] || {})) {
+      const o = out[g][k];
+      out[g][k] = o ? { name: e.name || o.name, first: Math.min(e.first, o.first), last: Math.max(e.last, o.last), count: Math.max(e.count, o.count) } : e;
+    }
+  }
+  return out;
+}
+
+/**
  * Logbuch eines beobachteten Flugplatzes fortschreiben.
  * state: { day, seen: {key: {ground, alt, t}}, events: [{t, kind, label, type}], starts, landings }
  * Ein Start ist ein Wechsel von Boden/sehr tief zu steigend in der Luft, eine Landung umgekehrt
@@ -676,6 +753,11 @@ export function isRegular(reg, state, known = {}, min = 3) {
   if (known[reg]) return known[reg];
   const r = state && state[reg];
   return r && r.days.length >= min ? 'Stammgast' : null;
+}
+
+/** Monat als „2026-12“. */
+export function monthKey(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
 export function dayKey(d) {

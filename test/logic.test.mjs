@@ -18,6 +18,8 @@ import {
   routeMemory,
   learnedOver,
   overLog,
+  album,
+  mergeAlbum,
   hiddenBy,
   overview,
   airfields,
@@ -284,6 +286,7 @@ test('ADAC wird am Betreiber erkannt', () => {
 
 test('Cargo an Kürzel, Name oder Frachter-Typ', () => {
   assert.equal(isCargo({ callsign: 'BCS4AB', op: '', airline: '' }), true);
+  assert.equal(isCargo({ callsign: 'SRR1234', op: '', airline: '' }), true);
   assert.equal(isCargo({ callsign: 'UPS237', op: 'UPS', airline: 'UPS' }), true);
   assert.equal(isCargo({ callsign: 'XYZ1', op: '', airline: '', model: 'Boeing 767-300F' }), true);
   assert.equal(isCargo({ callsign: 'EWG582', op: 'EWG', airline: 'Eurowings', model: 'Airbus A320' }), false);
@@ -330,4 +333,36 @@ test('Heute über uns: jeder Flug einmal, nur nah und tief genug', () => {
   const next = overLog(s, [a], new Date('2026-12-19T08:00:00+01:00'));
   assert.equal(next.events.length, 1);
   assert.equal(next.day, '2026-12-19');
+});
+
+test('Rufzeichen aus Nörvenich: JOKER = Militär, RESQ = Rettung', () => {
+  const f = { squawk: '', op: '', airline: '', hex: '' };
+  assert.equal(special({ ...f, callsign: 'JOKER75' }).kind, 'military');
+  assert.equal(special({ ...f, callsign: 'RESQ41' }).kind, 'rescue');
+});
+
+test('Sammelalbum: neue Funde, jeder Flug einmal am Tag, Zusammenführen', () => {
+  const now = new Date('2026-12-18T12:00:00+01:00');
+  const j = { key: 'j', label: 'JOKER75', callsign: 'JOKER75', op: '', airline: '', code: 'EUFI', model: 'Eurofighter', special: { kind: 'military', text: 'Militär' } };
+  const e = { key: 'e', callsign: 'EWG582', op: 'EWG', airline: 'Eurowings', code: 'A320', model: 'Airbus A320', special: null };
+  let r = album(null, [j, e], now);
+  assert.deepEqual(r.added.map((x) => x.key).sort(), ['A320', 'EUFI', 'EWG', 'JOKER']);
+  r = album(r.state, [j], now);
+  assert.equal(r.added.length, 0);
+  assert.equal(r.state.calls.JOKER.count, 1);
+  r = album(r.state, [{ ...j, key: 'j2', label: 'JOKER76', callsign: 'JOKER76' }], now);
+  assert.equal(r.state.calls.JOKER.count, 2);
+  const m = mergeAlbum(r.state, { types: { B738: { name: 'Boeing 737-800', first: 1, last: 2, count: 5 } } });
+  assert.ok(m.types.B738 && m.types.A320);
+  assert.equal(r.state.log.length, 3);
+  assert.deepEqual(r.state.log[0].slice(1), ['JOKER76', 'EUFI', 'JOKER']);
+  assert.equal(r.state.log[0][0], Math.round(now.getTime() / 1000));
+  assert.equal(album(r.state, [{ ...e, key: 'x' }], now, 2).state.log.length, 2);
+  // Neuer Monat: alter Verlauf kommt als closed zurück, der neue beginnt leer
+  const jan = album(r.state, [{ ...e, key: 'y' }], new Date('2027-01-01T09:00:00+01:00'));
+  assert.equal(jan.closed.month, '2026-12');
+  assert.equal(jan.closed.log.length, 3);
+  assert.equal(jan.state.month, '2027-01');
+  assert.equal(jan.state.log.length, 1);
+  assert.equal(jan.state.types.A320.count, 2);
 });

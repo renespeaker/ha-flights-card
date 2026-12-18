@@ -117,6 +117,10 @@ Farben je Art: Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Cargo braun,
 
 Fliegt etwas tief über das Zuhause (`low`) oder zeigt sein Kurs innerhalb der nächsten Minuten direkt auf uns zu (`approach`), leuchtet der Kopf der Karte auf und nennt es: „Kommt auf uns zu: D-EMFT · in etwa 2 Minuten direkt über uns“. Im Radar zeigt eine gestrichelte Linie, wo es vorbeikommt.
 
+## Flugplätze antippen
+
+Ein Tipp auf einen Flugplatz im Radar zeigt rechts dessen Lage: Betriebsrichtung, Flugzeuge am Boden und in der Platzrunde, Starts und Landungen heute (beim Flughafen Abflüge und Verspätungen). Nach 30 Sekunden springt die Karte zurück.
+
 ## Heute über uns
 
 Unter „Am nächsten“ führt die Karte ein Tageslogbuch aller Flüge, die direkt über das Zuhause kamen (Standard: näher als 1,5 km und unter 3000 m; einstellbar mit `over_log: { distance_km, altitude_m }`), mit Uhrzeit, Typ, Höhe und Art. Das Foto ist klein und wird per Tipp groß.
@@ -129,3 +133,11 @@ Die Tafel sagt für die Flüge deines Flughafens voraus, ob sie über euch flieg
 - **Gelernt:** Die Karte merkt sich, welche Ziele und Herkünfte in den Live-Daten nah an euch vorbeigekommen sind (näher als 3 km). Ab drei Beobachtungen und wenn mindestens die Hälfte nah war, bekommt der Flug „über uns“, auch wenn er erst nach dem Steigflug zu euch abdreht. Dafür muss bei `airport` der `code` (IATA) eingetragen sein.
 
 Einstellbar über `route_forecast: { max_km: 25, over_km: 1.5, near_km: 3 }`.
+
+## Sammelalbum
+
+Im Tab „Album“ sammelt die Karte alles, was sie je im Umkreis gesehen hat: Flugzeugtypen, Airlines und besondere Rufzeichen (JOKER, PIROL, CHRISTOPH …), jeweils mit Datum des ersten Funds und Anzahl. Neue Funde stehen ein paar Minuten lang im Kopf („Neu im Album: A400M“).
+
+Gespeichert wird das Album in Home Assistant bei deinem Benutzer (`frontend/set_user_data`, Datei `.storage/frontend.user_data_…`). Es übersteht damit Browser-Resets, ist auf allen Geräten mit demselben Benutzer gleich und steckt in jedem normalen Home-Assistant-Backup. Mit `album_storage: browser` bleibt es nur im Browser.
+
+Zusätzlich speichert das Album jede einzelne Sichtung mit Datum und Uhrzeit (Kennung, Typ, Airline bzw. Rufzeichen-Familie) – angezeigt wird diese Liste nicht. Der Verlauf liegt monatsweise unter eigenen Schlüsseln (`ha-flights-card.album.2026-12` …), bei rund 100 Flügen am Tag etwa 100 KB pro Monat; 10 MB reichen damit für mehrere Jahre. Die Karte schreibt höchstens alle fünf Minuten.
