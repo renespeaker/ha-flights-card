@@ -10,6 +10,15 @@ import {
   special,
   specialCodes,
   enrich,
+  approach,
+  group,
+  isCargo,
+  isDrone,
+  pathOver,
+  routeMemory,
+  learnedOver,
+  overLog,
+  hiddenBy,
   overview,
   airfields,
   atField,
@@ -126,6 +135,11 @@ test('Kopfzeile: normal, tief über uns, Notfall, leer', () => {
   assert.equal(ov.title, 'Tief über uns: LH1');
   ov = overview(list({ squawk: '7700' }), {});
   assert.equal(ov.level, 'emergency');
+  const g = enrich([normalize(fr24({ on_ground: 1, altitude: 0 }))], HOME);
+  ov = overview(g, {});
+  assert.equal(ov.title, 'Gerade kein Flugzeug in der Nähe');
+  assert.match(ov.sub, /^1 Flugzeug am Boden, am nächsten Eurowings EW582 · 3,1 km$/);
+  assert.equal(ov.focus.label, 'EW582');
   ov = overview([], {});
   assert.equal(ov.title, 'Gerade kein Flugzeug in der Nähe');
 });
@@ -235,4 +249,85 @@ test('Kreisen erkennen (z. B. Polizeihubschrauber über der Autobahn)', async ()
   heli[0].circling = true;
   const ov = overview(heli, {});
   assert.equal(ov.title, 'Hubschrauber kreist: verdeckt');
+});
+
+test('Kommt auf uns zu: Kurs zeigt aufs Zuhause', () => {
+  // 6 km westlich (x = -6), fliegt nach Osten mit 240 km/h (4 km/min), 600 m hoch
+  const f = { ground: false, altM: 600, kmh: 240, track: 90, km: 6, x: -6, y: 0.5 };
+  const a = approach(f);
+  assert.ok(a);
+  assert.equal(Math.round(a.min * 10) / 10, 1.5);
+  assert.equal(Math.round(a.km * 10) / 10, 0.5);
+  // fliegt weg
+  assert.equal(approach({ ...f, track: 270 }), null);
+  // zu hoch
+  assert.equal(approach({ ...f, altM: 9000 }), null);
+  // fliegt nördlich vorbei (y zeigt nach Süden, also -4 = 4 km nördlich)
+  assert.equal(approach({ ...f, y: -4 }), null);
+});
+
+test('Gruppen für die Chips, Notfall bleibt sichtbar', () => {
+  assert.equal(group({ airline: 'Eurowings', number: 'EW582', callsign: 'EWG582' }), 'line');
+  assert.equal(group({ airline: '', number: '', callsign: 'DEMFT' }), 'private');
+  assert.equal(group({ special: { kind: 'adac' } }), 'rescue');
+  assert.equal(group({ special: { kind: 'police' } }), 'police');
+  const hide = new Set(['private']);
+  assert.equal(hiddenBy({ airline: '', number: '', callsign: 'DEMFT' }, hide), true);
+  assert.equal(hiddenBy({ airline: '', number: '', callsign: 'DEMFT', special: { kind: 'emergency' } }, hide), false);
+});
+
+test('ADAC wird am Betreiber erkannt', () => {
+  const f = { squawk: '', callsign: 'CHX8', op: '', airline: 'ADAC Luftrettung', hex: '' };
+  assert.equal(special(f).kind, 'adac');
+  assert.equal(special({ ...f, airline: 'DRF Luftrettung' }).kind, 'rescue');
+});
+
+test('Cargo an Kürzel, Name oder Frachter-Typ', () => {
+  assert.equal(isCargo({ callsign: 'BCS4AB', op: '', airline: '' }), true);
+  assert.equal(isCargo({ callsign: 'UPS237', op: 'UPS', airline: 'UPS' }), true);
+  assert.equal(isCargo({ callsign: 'XYZ1', op: '', airline: '', model: 'Boeing 767-300F' }), true);
+  assert.equal(isCargo({ callsign: 'EWG582', op: 'EWG', airline: 'Eurowings', model: 'Airbus A320' }), false);
+  assert.equal(group({ callsign: 'UPS237', op: 'UPS', airline: 'UPS', number: '5X237' }), 'cargo');
+});
+
+test('Drohnen an ADS-B-Kategorie, Typ oder Name', () => {
+  assert.equal(isDrone({ category: 'B6', code: '', model: '' }), true);
+  assert.equal(isDrone({ category: '', code: 'HRON', model: '' }), true);
+  assert.equal(isDrone({ category: '', code: '', model: 'MQ-9 Reaper' }), true);
+  assert.equal(isDrone({ category: '', code: 'A320', model: 'Airbus A320' }), false);
+  assert.equal(silhouette({ category: 'B6', code: '', reg: '' }), 'drone');
+});
+
+test('Route-Vorhersage: Bahnrichtung und gelernte Strecken', () => {
+  const field = { lat: 51.0, lon: 10.0 };
+  // Zuhause 6 km südöstlich des Platzes
+  const home = { lat: 51.0 - 6 * Math.cos(Math.PI / 4) / 111.2, lon: 10.0 + (6 * Math.sin(Math.PI / 4)) / (111.2 * Math.cos((51 * Math.PI) / 180)) };
+  const rw14 = { heading: 135, name: '14' };
+  const rw32 = { heading: 315, name: '32' };
+  assert.equal(pathOver(field, home, rw14, 'departures').level, 'over');
+  assert.equal(pathOver(field, home, rw14, 'arrivals'), null);
+  assert.equal(pathOver(field, home, rw32, 'arrivals').level, 'over');
+  assert.equal(pathOver(field, home, rw32, 'departures'), null);
+  let mem = null;
+  for (let i = 0; i < 3; i++) mem = routeMemory(mem, [{ key: `a${i}`, from: { iata: 'MUS' }, to: { iata: 'PMI' }, km: 1.2 }], 'MUS');
+  assert.deepEqual(mem.dep.PMI, { seen: 3, near: 3 });
+  // derselbe Flug zählt nur einmal
+  mem = routeMemory(mem, [{ key: 'b', from: { iata: 'MUS' }, to: { iata: 'PMI' }, km: 9 }], 'MUS');
+  mem = routeMemory(mem, [{ key: 'b', from: { iata: 'MUS' }, to: { iata: 'PMI' }, km: 8 }], 'MUS');
+  assert.deepEqual(mem.dep.PMI, { seen: 4, near: 3 });
+  assert.ok(learnedOver(mem, 'departures', 'pmi'));
+  assert.equal(learnedOver(mem, 'arrivals', 'PMI'), null);
+});
+
+test('Heute über uns: jeder Flug einmal, nur nah und tief genug', () => {
+  const now = new Date('2026-12-18T20:00:00+01:00');
+  const a = { key: 'a', label: 'D-EABC', model: 'Cessna 172', ground: false, altM: 400, km: 0.8, special: null };
+  const b = { key: 'b', label: 'LH1', model: 'A320', ground: false, altM: 9000, km: 0.5, special: null };
+  let s = overLog(null, [a, b], now);
+  s = overLog(s, [a], now);
+  assert.equal(s.events.length, 1);
+  assert.equal(s.events[0].label, 'D-EABC');
+  const next = overLog(s, [a], new Date('2026-12-19T08:00:00+01:00'));
+  assert.equal(next.events.length, 1);
+  assert.equal(next.day, '2026-12-19');
 });

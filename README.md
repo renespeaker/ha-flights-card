@@ -85,6 +85,10 @@ cards:
 |---|---|---|
 | `sources` | Liste von Sensoren mit Flugzeugen (FR24, ADS-B) | – (Pflicht) |
 | `radius_km` | Radius des Radars und der Liste | `15` |
+| `radar_fit` | `width`: Radar über die ganze Breite (oben/unten angeschnitten, Flugzeuge dahinter als Pfeil am Rand); `circle`: ganzer Kreis | `width` |
+| `markers` | `arrows`: schlichte Marker (Pfeilspitze = Jet, Dreieck = Propeller, Punkt = Kleinflieger/Segler, X = Hubschrauber (Rotor), Spitze zeigt den Kurs); `triangles`: wie `arrows`, Jets als einfache Dreiecke; `silhouettes`: Flugzeug-Umrisse | `arrows` |
+| `hide` | Gruppen, die beim ersten Start ausgeblendet sind: `line`, `cargo`, `drone`, `private`, `police`, `rescue`, `military` (danach merkt sich die Karte die Chips) | – |
+| `approach` | „Kommt auf uns zu“: `minutes` (5), `distance_km` (2), `altitude_m` (3000) | – |
 | `latitude`, `longitude` | Mitte des Radars | Standort aus Home Assistant |
 | `airfields` | Flugplätze: `name`, `icao`, `iata`, `latitude`, `longitude`, `runways`, `watch`, `radius_km` (Platzrunde, Standard 4), `ceiling_m` (Höhe der Platzrunde, Standard 900) | – |
 | `airport` | Flughafen für Tafel und Tageswerte, siehe Beispiel | – |
@@ -102,3 +106,26 @@ npm test                 # Rechenlogik prüfen
 npm run build            # dist/ha-flights-card.js erzeugen
 NODE_PATH=$(npm root -g) node test/preview.mjs   # Vorschaubilder mit Beispieldaten
 ```
+
+## Farben und Chips
+
+Über dem Radar sitzen Chips für **Linie, Cargo, Drohne, Privat, Polizei, Rettung und Militär** mit der Anzahl im Umkreis; ein Tipp blendet die Gruppe in Radar und Liste aus und wieder ein. Notfälle (Squawk 7700/7600/7500) bleiben immer sichtbar.
+
+Farben je Art: Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Cargo braun, Drohne magenta (nur große Drohnen mit Transponder, Hobby-Drohnen senden nichts), Notfall rot blinkend. Cargo erkennt die Karte an den Kürzeln von DHL, UPS, FedEx & Co., am Airline-Namen oder an Frachter-Typen; eigene Kürzel über `cargo_codes`. Das ausgewählte bzw. nächste Flugzeug bekommt einen gelben Ring statt einer gelben Füllung.
+
+## Über dem Dach
+
+Fliegt etwas tief über das Zuhause (`low`) oder zeigt sein Kurs innerhalb der nächsten Minuten direkt auf uns zu (`approach`), leuchtet der Kopf der Karte auf und nennt es: „Kommt auf uns zu: D-EMFT · in etwa 2 Minuten direkt über uns“. Im Radar zeigt eine gestrichelte Linie, wo es vorbeikommt.
+
+## Heute über uns
+
+Unter „Am nächsten“ führt die Karte ein Tageslogbuch aller Flüge, die direkt über das Zuhause kamen (Standard: näher als 1,5 km und unter 3000 m; einstellbar mit `over_log: { distance_km, altitude_m }`), mit Uhrzeit, Typ, Höhe und Art. Das Foto ist klein und wird per Tipp groß.
+
+## Kommt der Flug über uns? (Abflug-/Ankunftstafel)
+
+Die Tafel sagt für die Flüge deines Flughafens voraus, ob sie über euch fliegen:
+
+- **Aus der Betriebsrichtung:** Liegt das Zuhause in der Verlängerung der Bahn, die gerade benutzt wird (Starts geradeaus voraus, Landungen auf dem Endanflug von hinten), steht oben z. B. „Bahn 14: Starts fliegen direkt über uns, etwa 6 km nach dem Abheben“ und jeder Flug bekommt „über uns“ oder „nah“.
+- **Gelernt:** Die Karte merkt sich, welche Ziele und Herkünfte in den Live-Daten nah an euch vorbeigekommen sind (näher als 3 km). Ab drei Beobachtungen und wenn mindestens die Hälfte nah war, bekommt der Flug „über uns“, auch wenn er erst nach dem Steigflug zu euch abdreht. Dafür muss bei `airport` der `code` (IATA) eingetragen sein.
+
+Einstellbar über `route_forecast: { max_km: 25, over_km: 1.5, near_km: 3 }`.

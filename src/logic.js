@@ -169,9 +169,20 @@ const LIGHT = /^(C1[5-9]\d|C2[01]\d|PA\d{2}|P28[A-Z]?|DA[24]\d|DR\d{2}|TB\d{1,2}
 const GLIDER = /^(DG\d+|ASK\d+|ASW\d+|ASG\d+|LS\d|DISC|DUO|ARCP|VENT|NIMB|GLID|G10\d|G103|SZD\d+|ANTA)$/;
 
 /** Silhouette: heli, glider, light (Kleinflugzeug, UL), prop (Turboprop) oder jet. */
+/** Drohnen-Typen (große Drohnen mit Transponder; kleine Hobby-Drohnen senden kein ADS-B). */
+export const DRONE_TYPES = ['Q1', 'Q4', 'Q9', 'Q25', 'MQ1', 'MQ9', 'RQ4', 'RQ7', 'HRON', 'HERN', 'PRDT', 'REAP', 'LUNA', 'EUHK', 'UAV', 'DRON', 'UAS'];
+
+/** Drohne? ADS-B-Kategorie B6 (UAV), Drohnen-Typ oder „drone/UAV/unbemannt“ in Kategorie, Modell oder Betreiber. */
+export function isDrone(f) {
+  if (/^B6$/i.test(f.category || '')) return true;
+  if (DRONE_TYPES.includes((f.code || '').toUpperCase())) return true;
+  return /dro(ne|hne)|\bUAV\b|\bUAS\b|unmanned|unbemannt|reaper|heron|global hawk/i.test([f.category, f.model, f.airline].filter(Boolean).join(' '));
+}
+
 export function silhouette(f) {
   const c = f.code;
   const reg = f.reg;
+  if (isDrone(f)) return 'drone';
   if (/heli/i.test(f.category) || HELI.test(c) || /^D-H/.test(reg)) return 'heli';
   if (GLIDER.test(c) || /^D-(\d|K)/.test(reg)) return 'glider';
   if (LIGHT_SET.has(c) || LIGHT.test(c) || /^D-[EM]/.test(reg)) return 'light';
@@ -226,19 +237,19 @@ export function militaryHex(hex) {
   const n = parseInt(hex, 16);
   return Number.isFinite(n) && hex.length === 6 && MILITARY_HEX.some(([a, b]) => n >= a && n <= b);
 }
-const KIND_TEXT = { police: 'Polizei', rescue: 'Rettung', military: 'Militär', other: 'Sonderflug' };
+const KIND_TEXT = { police: 'Polizei', rescue: 'Rettung', adac: 'ADAC', military: 'Militär', other: 'Sonderflug' };
 
-/** Codes vereinigen: eingebaut plus eigene (special_codes: { military: [...], police: [...], rescue: [...], other: [...] }). */
+/** Codes vereinigen: eingebaut plus eigene (special_codes: { military: [...], police: [...], rescue: [...], adac: [...], other: [...] }). */
 export function specialCodes(extra = {}) {
   const out = {};
-  for (const k of ['police', 'rescue', 'military', 'other']) {
+  for (const k of ['police', 'rescue', 'adac', 'military', 'other']) {
     out[k] = [...new Set([...(SPECIAL_CODES[k] || []), ...((extra && extra[k]) || [])].map((s) => String(s).toUpperCase().replace(/\s/g, '')).filter(Boolean))];
   }
   return out;
 }
 const DEFAULT_CODES = specialCodes();
 
-/** Besonderer Flug? Gibt { kind, text } zurück: emergency, rescue, police, military, other – oder null. */
+/** Besonderer Flug? Gibt { kind, text } zurück: emergency, adac, rescue, police, military, other – oder null. */
 export function special(f, codes = DEFAULT_CODES) {
   const sq = f.squawk;
   if (sq === '7700') return { kind: 'emergency', text: 'Notfall' };
@@ -247,15 +258,60 @@ export function special(f, codes = DEFAULT_CODES) {
   const cs = f.callsign.replace(/\s/g, '');
   const op = (f.op || (/^[A-Z]{3}\d/.test(cs) ? cs.slice(0, 3) : '')).toUpperCase();
   const hit = (list) => list.some((c) => (c.length === 3 ? op === c || (cs.length > 3 && cs.startsWith(c) && /\d/.test(cs[3])) : cs.startsWith(c)));
+  const name = f.airline || '';
+  // ADAC Luftrettung fliegt wie die anderen als „Christoph“; erkennbar am Betreiber oder an eigenen Codes.
+  if (/\bADAC\b/i.test(name) || (codes.adac && codes.adac.length && hit(codes.adac))) return { kind: 'adac', text: KIND_TEXT.adac };
   for (const kind of ['rescue', 'police', 'military', 'other']) {
     if (codes[kind] && hit(codes[kind])) return { kind, text: KIND_TEXT[kind] };
   }
   if (f.hex && militaryHex(f.hex)) return { kind: 'military', text: KIND_TEXT.military };
-  const name = f.airline;
   if (/rettung|ambulan|rescue|christoph|rega\b/i.test(name)) return { kind: 'rescue', text: KIND_TEXT.rescue };
   if (/polizei|police/i.test(name)) return { kind: 'police', text: KIND_TEXT.police };
   if (/air force|luftwaffe|army|navy|military|bundeswehr|nato|marine/i.test(name)) return { kind: 'military', text: KIND_TEXT.military };
   return null;
+}
+
+/** ICAO-Kürzel von Fracht-Airlines (DHL, UPS, FedEx, Post …). Eigene über cargo_codes. */
+export const CARGO_CODES = [
+  'DHK', 'BCS', 'DHX', 'DAE', 'EAT', 'DHL', // DHL (European Air Transport Leipzig, DHL Air UK …)
+  'UPS', 'FDX', 'TAY', 'ABR', 'SWN', 'BOX', 'GEC', 'CLX', 'ICV', 'MPH', 'CKS', 'GTI', 'PAC', 'NCA', 'ABW', 'CLU',
+  'AHK', 'CAO', 'CKK', 'CSS', 'SQC', 'KZR', 'TPA', 'NPT', 'RCF', 'MNB', 'BSC', 'LCO', 'QAC', 'ETC', 'CHG', 'JOS',
+];
+
+/** Frachtflug? Am Kürzel, am Airline-Namen oder an Frachter-Typen („767-300F“, „Freighter“). */
+export function isCargo(f, extra = []) {
+  const cs = (f.callsign || '').replace(/\s/g, '').toUpperCase();
+  const op = (f.op || (/^[A-Z]{3}\d/.test(cs) ? cs.slice(0, 3) : '')).toUpperCase();
+  if (op && (CARGO_CODES.includes(op) || extra.map((c) => String(c).toUpperCase()).includes(op))) return true;
+  if (/cargo|fracht|freight|\bDHL\b|\bUPS\b|fedex|logistic|\bpost\b/i.test(f.airline || '')) return true;
+  return /freighter|\d[0-9A-Z-]*F$/i.test((f.model || '').trim());
+}
+
+/** Gruppen für die Filter-Chips, in Anzeige-Reihenfolge. */
+export const GROUPS = [
+  ['line', 'Linie'],
+  ['cargo', 'Cargo'],
+  ['drone', 'Drohne'],
+  ['private', 'Privat'],
+  ['police', 'Polizei'],
+  ['rescue', 'Rettung'],
+  ['military', 'Militär'],
+];
+
+/** Gruppe eines (angereicherten) Flugs: Linie, Cargo, Drohne, Privat, Polizei, Rettung (mit ADAC) oder Militär. */
+export function group(f) {
+  if (f.cargo === undefined) f.cargo = isCargo(f);
+  const k = f.special && f.special.kind;
+  if (k === 'police' || k === 'military') return k;
+  if (k === 'rescue' || k === 'adac') return 'rescue';
+  if (f.shape === 'drone' || isDrone(f)) return 'drone';
+  if (f.cargo) return 'cargo';
+  return f.airline || f.number || /^[A-Z]{3}\d/.test(f.callsign || '') ? 'line' : 'private';
+}
+
+/** Ausgeblendet über die Chips? Notfälle (Squawk 7700/7600/7500) bleiben immer sichtbar. */
+export function hiddenBy(f, hide) {
+  return !!(hide && hide.size && !(f.special && f.special.kind === 'emergency') && hide.has(group(f)));
 }
 
 // ---------- Lage ----------
@@ -266,7 +322,10 @@ export function enrich(flights, home, opt = {}) {
     .map((f) => {
       const d = distKm(home, f);
       const o = offsetKm(home, f);
-      return { ...f, km: Math.round(d * 10) / 10, x: o.x, y: o.y, shape: silhouette(f), special: special(f, opt.codes) };
+      const e = { ...f, km: Math.round(d * 10) / 10, x: o.x, y: o.y, shape: silhouette(f), special: special(f, opt.codes) };
+      e.approach = approach(e, opt.approach);
+      e.cargo = isCargo(e, opt.cargo);
+      return e;
     })
     .filter((f) => !opt.radius || f.km <= opt.radius * 1.5)
     .sort((a, b) => a.km - b.km);
@@ -303,6 +362,28 @@ export function isLow(f, low = {}) {
   return !f.ground && f.altM !== null && f.altM <= m && f.km <= km;
 }
 
+/**
+ * Kommt es auf uns zu? Aus Kurs und Tempo den nächsten Punkt der Flugbahn zum Zuhause schätzen.
+ * Gibt { min, km, x, y } zurück (Minuten bis dahin, Abstand dort, Lage des Punkts in km wie offsetKm), sonst null.
+ * Standard: innerhalb von 5 Minuten näher als 2 km und nicht höher als 3000 m.
+ */
+export function approach(f, opt = {}) {
+  const maxMin = opt.minutes ?? 5;
+  const maxKm = opt.distance_km ?? 2;
+  const maxM = opt.altitude_m ?? 3000;
+  if (f.ground || f.altM === null || f.altM > maxM || !f.kmh || f.kmh < 30 || f.track === null || f.track === undefined) return null;
+  if (f.km <= maxKm) return null; // ist schon da: das zeigt „Tief über uns“
+  const r = (f.track * Math.PI) / 180;
+  const vx = (Math.sin(r) * f.kmh) / 60;
+  const vy = (-Math.cos(r) * f.kmh) / 60; // y zeigt wie bei offsetKm nach Süden
+  const t = -(f.x * vx + f.y * vy) / (vx * vx + vy * vy);
+  if (!(t > 0) || t > maxMin) return null;
+  const x = f.x + vx * t;
+  const y = f.y + vy * t;
+  const km = Math.hypot(x, y);
+  return km <= maxKm ? { min: t, km, x, y } : null;
+}
+
 /** Trend der Höhe als Pfeil. */
 export function trend(f) {
   if (f.vs === null || f.vs === undefined || Math.abs(f.vs) < 1) return '–';
@@ -314,6 +395,7 @@ export function overview(flights, opt = {}) {
   const air = flights.filter((f) => !f.ground);
   const emergency = air.find((f) => f.special && f.special.kind === 'emergency');
   const low = air.filter((f) => isLow(f, opt.low)).sort((a, b) => a.altM - b.altM)[0];
+  const coming = air.map((f) => ({ f, a: f.approach || approach(f, opt.approach) })).filter((x) => x.a).sort((a, b) => a.a.min - b.a.min)[0];
   const sp = air.find((f) => f.special && f.special.kind !== 'emergency' && f.km <= (opt.radius || 15));
   const circ = air.find((f) => f.circling && (f.special || f.shape === 'heli'));
   const near = air[0];
@@ -323,7 +405,20 @@ export function overview(flights, opt = {}) {
   if (emergency) return { level: 'emergency', title: `${emergency.special.text}: ${emergency.label}`, sub: `Squawk ${emergency.squawk} · ${desc(emergency)}`, focus: emergency };
   if (circ) return { level: 'special', title: `${circ.special ? circ.special.text : 'Hubschrauber'} kreist: ${circ.label}`, sub: desc(circ), focus: circ };
   if (low) return { level: 'low', title: `Tief über uns: ${low.label}`, sub: desc(low), focus: low };
+  if (coming) {
+    const m = Math.max(1, Math.round(coming.a.min));
+    const where = coming.a.km < 0.4 ? 'direkt über uns' : `${fmtKm(coming.a.km)} neben uns`;
+    const f = coming.f;
+    return { level: 'low', title: `Kommt auf uns zu: ${f.label}`, sub: [`in ${m === 1 ? 'etwa 1 Minute' : `etwa ${m} Minuten`} ${where}`, who(f), f.altM !== null ? fmtAlt(f.altM) : ''].filter(Boolean).join(' · '), focus: f };
+  }
   if (sp) return { level: 'special', title: `${sp.special.text} in der Nähe: ${sp.label}`, sub: desc(sp), focus: sp };
+  if (!near) {
+    const gnd = flights.filter((f) => f.ground);
+    if (gnd.length) {
+      const g = gnd[0];
+      return { level: 'normal', title: count, sub: `${gnd.length === 1 ? '1 Flugzeug' : `${gnd.length} Flugzeuge`} am Boden, am nächsten ${who(g)} · ${fmtKm(g.km)}`, focus: g };
+    }
+  }
   return { level: 'normal', title: count, sub: near ? `Am nächsten: ${desc(near)}` : opt.empty || 'Der Himmel ist frei.', focus: near || null };
 }
 
@@ -401,6 +496,97 @@ export function runwayInUse(field, flights, windFrom) {
   const name = String(Math.round(rwy / 10) % 36 || 36).padStart(2, '0');
   // Gelandet wird in Richtung rwy: die Anflüge kommen also aus der Gegenrichtung.
   return { heading: rwy, name, how, approachFrom: compass(rwy + 180), departTo: compass(rwy) };
+}
+
+/**
+ * Lage des Zuhauses zur Bahn: along = km entlang der Richtung heading ab Platz (+ voraus), lateral = km seitlich.
+ */
+export function corridor(field, home, heading) {
+  const o = offsetKm(field, home);
+  const north = -o.y;
+  const r = (heading * Math.PI) / 180;
+  return { along: o.x * Math.sin(r) + north * Math.cos(r), lateral: Math.abs(o.x * Math.cos(r) - north * Math.sin(r)) };
+}
+
+/**
+ * Kommen Starts bzw. Landungen bei dieser Betriebsrichtung über uns?
+ * Starts fliegen nach dem Abheben erst geradeaus in Richtung rw.heading, Landungen kommen auf der Verlängerung von hinten.
+ * Gibt { level: 'over' | 'near', km, lateral } oder null.
+ */
+export function pathOver(field, home, rw, kind, opt = {}) {
+  if (!field || !home || !rw) return null;
+  const c = corridor(field, home, rw.heading);
+  const along = kind === 'departures' ? c.along : -c.along;
+  const maxAlong = opt.max_km ?? 25;
+  if (along < 0.5 || along > maxAlong) return null;
+  // Der Korridor wird mit der Entfernung breiter, weil die Flugzeuge früher oder später abdrehen.
+  const over = (opt.over_km ?? 1.5) + along * 0.05;
+  const near = (opt.near_km ?? 3) + along * 0.1;
+  if (c.lateral <= over) return { level: 'over', km: Math.round(along * 10) / 10, lateral: Math.round(c.lateral * 10) / 10 };
+  if (c.lateral <= near) return { level: 'near', km: Math.round(along * 10) / 10, lateral: Math.round(c.lateral * 10) / 10 };
+  return null;
+}
+
+/**
+ * Gedächtnis, welche Ziele bzw. Herkünfte über uns führen: aus den Live-Flügen lernen.
+ * state: { dep: { CODE: { seen, near } }, arr: { … }, keys: { flugKey: 'dep:CODE' } }
+ * Ein Flug zählt einmal als gesehen; kommt er dem Zuhause näher als nearKm, zählt er auch als „nah“.
+ */
+export function routeMemory(state, flights, airportCode, nearKm = 3) {
+  const s = state ? { dep: { ...state.dep }, arr: { ...state.arr }, keys: { ...state.keys } } : { dep: {}, arr: {}, keys: {} };
+  const code = String(airportCode || '').toUpperCase();
+  if (!code) return s;
+  const live = new Set();
+  for (const f of flights) {
+    const from = (f.from && (f.from.iata || '')).toUpperCase();
+    const to = (f.to && (f.to.iata || '')).toUpperCase();
+    let side = null;
+    let other = '';
+    if (from === code && to) [side, other] = ['dep', to];
+    else if (to === code && from) [side, other] = ['arr', from];
+    if (!side) continue;
+    live.add(f.key);
+    const k = `${side}:${other}`;
+    const rec = { ...(s[side][other] || { seen: 0, near: 0 }) };
+    const was = s.keys[f.key];
+    if (!was) {
+      rec.seen += 1;
+      s.keys[f.key] = `${k}:0`;
+    }
+    if (f.km <= nearKm && !String(s.keys[f.key]).endsWith(':1')) {
+      rec.near += 1;
+      s.keys[f.key] = `${k}:1`;
+    }
+    s[side][other] = rec;
+  }
+  for (const k of Object.keys(s.keys)) if (!live.has(k)) delete s.keys[k];
+  return s;
+}
+
+/** Aus dem Gedächtnis: führt die Strecke meist über uns? Ab 3 Beobachtungen und der Hälfte nah. */
+export function learnedOver(mem, kind, code) {
+  const rec = mem && mem[kind === 'departures' ? 'dep' : 'arr'] && mem[kind === 'departures' ? 'dep' : 'arr'][String(code || '').toUpperCase()];
+  if (!rec || rec.seen < 3) return null;
+  const share = rec.near / rec.seen;
+  return share >= 0.5 ? { share, seen: rec.seen } : null;
+}
+
+/**
+ * Logbuch „Heute über uns“: jeder Flug, der näher als km am Zuhause und tiefer als maxM vorbeikam, einmal am Tag.
+ * state: { day, keys: {key: true}, events: [{t, label, type, alt, km, kind}] } – neueste zuerst, höchstens 30.
+ */
+export function overLog(state, flights, now, opt = {}) {
+  const day = dayKey(now);
+  const s = state && state.day === day ? { ...state, keys: { ...state.keys }, events: [...state.events] } : { day, keys: {}, events: [] };
+  const km = opt.distance_km ?? 1.5;
+  const maxM = opt.altitude_m ?? 3000;
+  for (const f of flights) {
+    if (f.ground || f.altM === null || f.altM > maxM || f.km > km || s.keys[f.key]) continue;
+    s.keys[f.key] = true;
+    s.events.unshift({ t: now.getTime(), label: f.label, type: f.model || f.code || '', alt: f.altM, km: f.km, kind: f.special ? f.special.kind : '' });
+  }
+  s.events = s.events.slice(0, 30);
+  return s;
 }
 
 /**
@@ -533,6 +719,7 @@ export function boardRows(st, kind, now, max = 6) {
         time: plan ? clock(new Date(plan * 1000)) : '',
         flight: str(f.flight_number || f.callsign),
         place: str(f.airport_city || f.airport_name || f.airport_code_iata),
+        code: str(f.airport_code_iata).toUpperCase(),
         gate: str(f.gate) || '–',
         tone,
         word,
