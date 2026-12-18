@@ -592,6 +592,59 @@ export function overLog(state, flights, now, opt = {}) {
 }
 
 /**
+ * Sammelalbum: jeder Typ, jede Airline und jedes besondere Rufzeichen, das die Karte je im Umkreis gesehen hat.
+ * state: { types: {CODE: e}, ops: {ICAO: e}, calls: {WORT: e}, seen: {day, keys: {flugKey: true}} }
+ * mit e = { name, first, last, count }; count zählt jeden Flug einmal am Tag.
+ * Gibt { state, added: [{ group, key, name }] } zurück, added = neu ins Album gekommen.
+ */
+export function album(state, flights, now) {
+  const day = dayKey(now);
+  const t = now.getTime();
+  const s = {
+    types: { ...((state && state.types) || {}) },
+    ops: { ...((state && state.ops) || {}) },
+    calls: { ...((state && state.calls) || {}) },
+    seen: state && state.seen && state.seen.day === day ? { day, keys: { ...state.seen.keys } } : { day, keys: {} },
+  };
+  const added = [];
+  const put = (group, key, name) => {
+    if (!key) return;
+    const e = s[group][key];
+    if (!e) {
+      s[group][key] = { name, first: t, last: t, count: 1 };
+      added.push({ group, key, name });
+    } else s[group][key] = { ...e, name: e.name || name, last: t, count: e.count + 1 };
+  };
+  for (const f of flights) {
+    if (s.seen.keys[f.key]) continue;
+    s.seen.keys[f.key] = true;
+    if (f.code) put('types', f.code.toUpperCase(), f.model || f.code);
+    const cs = (f.callsign || '').replace(/\s/g, '').toUpperCase();
+    if (f.special && f.special.kind !== 'emergency') {
+      // Rufzeichen-Familie: JOKER75 → JOKER, BPO160 → BPO
+      const fam = cs.replace(/\d+[A-Z]?$/, '') || f.op;
+      put('calls', fam, f.special.text);
+    } else if (f.op && f.airline) put('ops', f.op.toUpperCase(), f.airline);
+  }
+  return { state: s, added };
+}
+
+/** Größeres von zwei Alben (Browser und Home Assistant) zusammenführen. */
+export function mergeAlbum(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  const out = { seen: a.seen };
+  for (const g of ['types', 'ops', 'calls']) {
+    out[g] = { ...(b[g] || {}) };
+    for (const [k, e] of Object.entries(a[g] || {})) {
+      const o = out[g][k];
+      out[g][k] = o ? { name: e.name || o.name, first: Math.min(e.first, o.first), last: Math.max(e.last, o.last), count: Math.max(e.count, o.count) } : e;
+    }
+  }
+  return out;
+}
+
+/**
  * Logbuch eines beobachteten Flugplatzes fortschreiben.
  * state: { day, seen: {key: {ground, alt, t}}, events: [{t, kind, label, type}], starts, landings }
  * Ein Start ist ein Wechsel von Boden/sehr tief zu steigend in der Luft, eine Landung umgekehrt

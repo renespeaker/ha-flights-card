@@ -594,6 +594,59 @@ function overLog(state, flights, now, opt = {}) {
 }
 
 /**
+ * Sammelalbum: jeder Typ, jede Airline und jedes besondere Rufzeichen, das die Karte je im Umkreis gesehen hat.
+ * state: { types: {CODE: e}, ops: {ICAO: e}, calls: {WORT: e}, seen: {day, keys: {flugKey: true}} }
+ * mit e = { name, first, last, count }; count zählt jeden Flug einmal am Tag.
+ * Gibt { state, added: [{ group, key, name }] } zurück, added = neu ins Album gekommen.
+ */
+function album(state, flights, now) {
+  const day = dayKey(now);
+  const t = now.getTime();
+  const s = {
+    types: { ...((state && state.types) || {}) },
+    ops: { ...((state && state.ops) || {}) },
+    calls: { ...((state && state.calls) || {}) },
+    seen: state && state.seen && state.seen.day === day ? { day, keys: { ...state.seen.keys } } : { day, keys: {} },
+  };
+  const added = [];
+  const put = (group, key, name) => {
+    if (!key) return;
+    const e = s[group][key];
+    if (!e) {
+      s[group][key] = { name, first: t, last: t, count: 1 };
+      added.push({ group, key, name });
+    } else s[group][key] = { ...e, name: e.name || name, last: t, count: e.count + 1 };
+  };
+  for (const f of flights) {
+    if (s.seen.keys[f.key]) continue;
+    s.seen.keys[f.key] = true;
+    if (f.code) put('types', f.code.toUpperCase(), f.model || f.code);
+    const cs = (f.callsign || '').replace(/\s/g, '').toUpperCase();
+    if (f.special && f.special.kind !== 'emergency') {
+      // Rufzeichen-Familie: JOKER75 → JOKER, BPO160 → BPO
+      const fam = cs.replace(/\d+[A-Z]?$/, '') || f.op;
+      put('calls', fam, f.special.text);
+    } else if (f.op && f.airline) put('ops', f.op.toUpperCase(), f.airline);
+  }
+  return { state: s, added };
+}
+
+/** Größeres von zwei Alben (Browser und Home Assistant) zusammenführen. */
+function mergeAlbum(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  const out = { seen: a.seen };
+  for (const g of ['types', 'ops', 'calls']) {
+    out[g] = { ...(b[g] || {}) };
+    for (const [k, e] of Object.entries(a[g] || {})) {
+      const o = out[g][k];
+      out[g][k] = o ? { name: e.name || o.name, first: Math.min(e.first, o.first), last: Math.max(e.last, o.last), count: Math.max(e.count, o.count) } : e;
+    }
+  }
+  return out;
+}
+
+/**
  * Logbuch eines beobachteten Flugplatzes fortschreiben.
  * state: { day, seen: {key: {ground, alt, t}}, events: [{t, kind, label, type}], starts, landings }
  * Ein Start ist ein Wechsel von Boden/sehr tief zu steigend in der Luft, eine Landung umgekehrt
@@ -745,7 +798,7 @@ const clock = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMin
 const fmtNum = de;
 
 
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
@@ -754,6 +807,7 @@ const REG_KEY = 'ha-flights-card.regulars';
 const HIDE_KEY = 'ha-flights-card.hide';
 const ROUTE_KEY = 'ha-flights-card.routes';
 const OVER_KEY = 'ha-flights-card.over';
+const ALBUM_KEY = 'ha-flights-card.album';
 const SELECT_MS = 30000;
 const TRAIL_POINTS = 30;
 // Farbe je Art (siehe docs/design-system.md): Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Notfall --bad
@@ -911,6 +965,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .ovr .t{width:44px;font-weight:700}
 .ovr .d{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ovr .a{width:64px;text-align:right;color:var(--muted);white-space:nowrap}.ovr .a.w{width:auto}
+.alst{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:4px}.alst div{background:var(--inner);border-radius:10px;padding:6px 10px}.alst b{font-size:18px;font-weight:800;display:block}.alst small{font-size:11.5px;color:var(--muted)}
 .rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
@@ -1057,13 +1112,14 @@ class HaFlightsCard extends HTMLElement {
       <div class="card next" id="next"></div>
       <div class="card list"><div class="hd"><h2>Im Umkreis</h2><span class="r num" id="lr"></span></div><div id="rows"></div></div>
       <div class="card board">${a && (a.departures || a.arrivals)
-        ? `<div class="hd"><h2>${esc(a.name ? `Flughafen ${a.name}` : 'Flughafen')}${a.code ? ` · ${esc(a.code)}` : ''}</h2><div class="tabs r">${a.departures ? '<button class="tab on" data-tab="departures">Abflüge</button>' : ''}${a.arrivals ? `<button class="tab${a.departures ? '' : ' on'}" data-tab="arrivals">Ankünfte</button>` : ''}</div></div><div id="board"></div>`
-        : `<div class="hd"><h2>${esc(watch ? `Logbuch ${watch.name}` : 'Logbuch heute')}</h2><span class="r num" id="br"></span></div><div id="board"></div>`}</div>
+        ? `<div class="hd"><h2>${esc(a.name ? `Flughafen ${a.name}` : 'Flughafen')}</h2><div class="tabs r">${a.departures ? '<button class="tab on" data-tab="departures">Abflüge</button>' : ''}${a.arrivals ? `<button class="tab${a.departures ? '' : ' on'}" data-tab="arrivals">Ankünfte</button>` : ''}<button class="tab" data-tab="album">Album</button></div></div><div id="board"></div>`
+        : `<div class="hd"><h2>${esc(watch ? `Logbuch ${watch.name}` : 'Logbuch heute')}</h2><span class="r num" id="br"></span><div class="tabs"><button class="tab on" data-tab="log">Logbuch</button><button class="tab" data-tab="album">Album</button></div></div><div id="board"></div>`}</div>
     </div>`;
     const root = this.shadowRoot;
     const $ = (id) => root.getElementById(id);
     this._el = { stage: root.querySelector('.stage'), head: $('head'), ttl: $('ttl'), sub: $('sub'), thd: $('thd'), tr: $('tr'), stats: $('stats'), chips: $('chips'), rad: $('rad'), next: $('next'), lr: $('lr'), rows: $('rows'), board: $('board'), br: $('br') };
-    this._tab = a && a.departures ? 'departures' : 'arrivals';
+    this._tab = a && (a.departures || a.arrivals) ? (a.departures ? 'departures' : 'arrivals') : 'log';
+    this._album = this._load(ALBUM_KEY);
     this._trails = new Map();
     this._log = this._load(LOG_KEY);
     this._flog = this._load(FIELD_KEY) || {};
@@ -1211,6 +1267,14 @@ class HaFlightsCard extends HTMLElement {
       this._save(FIELD_KEY, this._flog);
       this._save(REG_KEY, this._regs);
       this._over = overLog(this._over, flights, now, c.over_log);
+      const al = album(this._album, flights.filter((f) => f.km <= radius), now);
+      this._album = al.state;
+      this._save(ALBUM_KEY, this._album);
+      if (al.added.length) {
+        this._albumNew = { t: Date.now(), items: [...al.added, ...((this._albumNew && Date.now() - this._albumNew.t < 600000 && this._albumNew.items) || [])].slice(0, 5) };
+        this._albumDirty = true;
+      }
+      this._syncAlbum();
       this._save(OVER_KEY, this._over);
       if (c.airport && c.airport.code) {
         this._routes = routeMemory(this._routes, flights, c.airport.code);
@@ -1230,7 +1294,8 @@ class HaFlightsCard extends HTMLElement {
     e.head.dataset.level = ov.level;
     e.head.dataset.kind = ov.level === 'special' && ov.focus && ov.focus.special ? ov.focus.special.kind : '';
     e.ttl.textContent = ov.title;
-    e.sub.textContent = ov.sub;
+    const fresh = this._albumNew && Date.now() - this._albumNew.t < 600000 ? this._albumNew.items : null;
+    e.sub.textContent = ov.level === 'normal' && fresh ? `Neu im Album: ${fresh.map((x) => (x.group === 'calls' ? `${x.key} (${x.name})` : x.name || x.key)).join(', ')} · ${ov.sub}` : ov.sub;
     this._renderStats(flights, now);
 
     // Radar
@@ -1542,6 +1607,44 @@ class HaFlightsCard extends HTMLElement {
     return `<div class="obox"><div class="hd"><h2>Heute über uns</h2><span class="r num"><b>${ov.length}</b> ${ov.length === 1 ? 'Überflug' : 'Überflüge'}</span></div>${rows || '<div class="mu">Heute ist noch nichts direkt über uns geflogen.</div>'}</div>`;
   }
 
+  /** Album in Home Assistant sichern (je Benutzer, übersteht Browser-Resets), höchstens jede Minute. */
+  _syncAlbum() {
+    const h = this._hass;
+    if (!h || !h.callWS || this._config.album_storage === 'browser') return;
+    if (!this._albumLoaded) {
+      this._albumLoaded = true;
+      h.callWS({ type: 'frontend/get_user_data', key: ALBUM_KEY })
+        .then((r) => {
+          this._album = mergeAlbum(this._album, r && r.value);
+          this._albumDirty = true;
+          this._queue();
+        })
+        .catch(() => {});
+      return;
+    }
+    if (!this._albumDirty || Date.now() - (this._albumSaved || 0) < 60000) return;
+    this._albumDirty = false;
+    this._albumSaved = Date.now();
+    const { seen, ...keep } = this._album || {};
+    h.callWS({ type: 'frontend/set_user_data', key: ALBUM_KEY, value: keep }).catch(() => {
+      this._albumDirty = true;
+    });
+  }
+
+  /** Sammelalbum: Zahlen, neueste Funde, seltene Gäste. */
+  _albumView(now) {
+    const al = this._album || {};
+    const groups = [['calls', 'Sonder-Rufzeichen'], ['types', 'Typen'], ['ops', 'Airlines']];
+    const all = groups.flatMap(([g, gname]) => Object.entries(al[g] || {}).map(([k, x]) => ({ g, gname, k, ...x })));
+    if (!all.length) return '<div class="nolist">Das Album ist noch leer. Jeder neue Typ, jede Airline und jedes besondere Rufzeichen im Umkreis kommt hier hinein.</div>';
+    const today = dayKey(now);
+    const stats = `<div class="alst num">${groups.map(([g, gname]) => `<div><b>${Object.keys(al[g] || {}).length}</b><small>${gname}</small></div>`).join('')}</div>`;
+    const recent = [...all].sort((a, b) => b.first - a.first).slice(0, 5);
+    const date = (t) => new Date(t).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
+    const rows = recent.map((x) => `<div class="log num"><span class="t">${date(x.first)}</span><span class="d">${esc(x.k)} <span class="mu">${esc(x.name || '')}</span></span>${dayKey(new Date(x.first)) === today ? '<span class="pill acc">neu</span>' : ''}<span class="mu">${x.count}×</span></div>`).join('');
+    return `${stats}${rows}`;
+  }
+
   /** Angetippter Flugplatz: Betriebsrichtung, am Boden, in der Platzrunde, heute. */
   _fieldCard(fd, flights, now) {
     const a = this._config.airport;
@@ -1587,7 +1690,12 @@ class HaFlightsCard extends HTMLElement {
   _renderBoard(now) {
     const e = this._el;
     const a = this._config.airport;
-    if (a && (a.departures || a.arrivals)) {
+    if (this._tab === 'album') {
+      if (e.br) e.br.innerHTML = '';
+      e.board.innerHTML = this._albumView(now);
+      return;
+    }
+    if (a && (a.departures || a.arrivals) && this._tab !== 'log') {
       const st = this._hass.states[this._tab === 'departures' ? a.departures : a.arrivals];
       const dep = this._tab === 'departures';
       const home = this._home();
