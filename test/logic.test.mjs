@@ -224,3 +224,15 @@ test('Verdeckte Flüge und taktische Rufzeichen werden trotzdem gezeigt', () => 
   assert.equal(special(t).kind, 'military');
   assert.equal(special(normalize({ lat: 1, lon: 1, hex: '3c6dc8', flight: 'TIGER11' })), null);
 });
+
+test('Kreisen erkennen (z. B. Polizeihubschrauber über der Autobahn)', async () => {
+  const { circling } = await import('../src/logic.js');
+  const ring = Array.from({ length: 14 }, (_, i) => [51 + 0.01 * Math.cos((i * Math.PI) / 6), 10 + 0.016 * Math.sin((i * Math.PI) / 6)]);
+  assert.equal(circling(ring), true);
+  const line = Array.from({ length: 14 }, (_, i) => [51 + 0.01 * i, 10]);
+  assert.equal(circling(line), false);
+  const heli = enrich([normalize({ lat: 51.0, lon: 10.02, callsign: 'BLOCKED', aircraft_code: 'EC35', altitude: 1000, hex: '3dd001' })], HOME);
+  heli[0].circling = true;
+  const ov = overview(heli, {});
+  assert.equal(ov.title, 'Hubschrauber kreist: verdeckt');
+});

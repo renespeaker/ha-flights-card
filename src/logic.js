@@ -272,6 +272,30 @@ export function enrich(flights, home, opt = {}) {
     .sort((a, b) => a.km - b.km);
 }
 
+/**
+ * Kreist das Flugzeug? Summe der Kursänderungen entlang der Spur [[lat, lon], …] (älteste zuerst).
+ * Ab etwa einer vollen Runde (300°) gilt es als kreisend, z. B. ein Polizeihubschrauber über der Autobahn.
+ */
+export function circling(trail, min = 300) {
+  if (!trail || trail.length < 5) return false;
+  let sum = 0;
+  let prev = null;
+  for (let i = 1; i < trail.length; i++) {
+    const a = { lat: trail[i - 1][0], lon: trail[i - 1][1] };
+    const b = { lat: trail[i][0], lon: trail[i][1] };
+    if (distKm(a, b) < 0.03) continue;
+    const brg = bearing(a, b);
+    if (prev !== null) {
+      let d = brg - prev;
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      sum += d;
+    }
+    prev = brg;
+  }
+  return Math.abs(sum) >= min;
+}
+
 /** Tief über uns: nah und niedrig in der Luft. */
 export function isLow(f, low = {}) {
   const km = low.distance_km ?? 2;
@@ -291,11 +315,13 @@ export function overview(flights, opt = {}) {
   const emergency = air.find((f) => f.special && f.special.kind === 'emergency');
   const low = air.filter((f) => isLow(f, opt.low)).sort((a, b) => a.altM - b.altM)[0];
   const sp = air.find((f) => f.special && f.special.kind !== 'emergency' && f.km <= (opt.radius || 15));
+  const circ = air.find((f) => f.circling && (f.special || f.shape === 'heli'));
   const near = air[0];
   const n = air.length;
   const count = n === 0 ? 'Gerade kein Flugzeug in der Nähe' : n === 1 ? '1 Flugzeug in der Nähe' : `${n} Flugzeuge in der Nähe`;
   const desc = (f) => [who(f), routeText(f), fmtKm(f.km), f.altM !== null ? `${fmtAlt(f.altM)}${f.vs > 1 ? ', steigt' : f.vs < -1 ? ', sinkt' : ''}` : ''].filter(Boolean).join(' · ');
   if (emergency) return { level: 'emergency', title: `${emergency.special.text}: ${emergency.label}`, sub: `Squawk ${emergency.squawk} · ${desc(emergency)}`, focus: emergency };
+  if (circ) return { level: 'special', title: `${circ.special ? circ.special.text : 'Hubschrauber'} kreist: ${circ.label}`, sub: desc(circ), focus: circ };
   if (low) return { level: 'low', title: `Tief über uns: ${low.label}`, sub: desc(low), focus: low };
   if (sp) return { level: 'special', title: `${sp.special.text} in der Nähe: ${sp.label}`, sub: desc(sp), focus: sp };
   return { level: 'normal', title: count, sub: near ? `Am nächsten: ${desc(near)}` : opt.empty || 'Der Himmel ist frei.', focus: near || null };

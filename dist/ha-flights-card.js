@@ -274,6 +274,30 @@ function enrich(flights, home, opt = {}) {
     .sort((a, b) => a.km - b.km);
 }
 
+/**
+ * Kreist das Flugzeug? Summe der Kursänderungen entlang der Spur [[lat, lon], …] (älteste zuerst).
+ * Ab etwa einer vollen Runde (300°) gilt es als kreisend, z. B. ein Polizeihubschrauber über der Autobahn.
+ */
+function circling(trail, min = 300) {
+  if (!trail || trail.length < 5) return false;
+  let sum = 0;
+  let prev = null;
+  for (let i = 1; i < trail.length; i++) {
+    const a = { lat: trail[i - 1][0], lon: trail[i - 1][1] };
+    const b = { lat: trail[i][0], lon: trail[i][1] };
+    if (distKm(a, b) < 0.03) continue;
+    const brg = bearing(a, b);
+    if (prev !== null) {
+      let d = brg - prev;
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      sum += d;
+    }
+    prev = brg;
+  }
+  return Math.abs(sum) >= min;
+}
+
 /** Tief über uns: nah und niedrig in der Luft. */
 function isLow(f, low = {}) {
   const km = low.distance_km ?? 2;
@@ -293,11 +317,13 @@ function overview(flights, opt = {}) {
   const emergency = air.find((f) => f.special && f.special.kind === 'emergency');
   const low = air.filter((f) => isLow(f, opt.low)).sort((a, b) => a.altM - b.altM)[0];
   const sp = air.find((f) => f.special && f.special.kind !== 'emergency' && f.km <= (opt.radius || 15));
+  const circ = air.find((f) => f.circling && (f.special || f.shape === 'heli'));
   const near = air[0];
   const n = air.length;
   const count = n === 0 ? 'Gerade kein Flugzeug in der Nähe' : n === 1 ? '1 Flugzeug in der Nähe' : `${n} Flugzeuge in der Nähe`;
   const desc = (f) => [who(f), routeText(f), fmtKm(f.km), f.altM !== null ? `${fmtAlt(f.altM)}${f.vs > 1 ? ', steigt' : f.vs < -1 ? ', sinkt' : ''}` : ''].filter(Boolean).join(' · ');
   if (emergency) return { level: 'emergency', title: `${emergency.special.text}: ${emergency.label}`, sub: `Squawk ${emergency.squawk} · ${desc(emergency)}`, focus: emergency };
+  if (circ) return { level: 'special', title: `${circ.special ? circ.special.text : 'Hubschrauber'} kreist: ${circ.label}`, sub: desc(circ), focus: circ };
   if (low) return { level: 'low', title: `Tief über uns: ${low.label}`, sub: desc(low), focus: low };
   if (sp) return { level: 'special', title: `${sp.special.text} in der Nähe: ${sp.label}`, sub: desc(sp), focus: sp };
   return { level: 'normal', title: count, sub: near ? `Am nächsten: ${desc(near)}` : opt.empty || 'Der Himmel ist frei.', focus: near || null };
@@ -867,8 +893,9 @@ class HaFlightsCard extends HTMLElement {
     const raw = merge(c.sources.map((s) => flightsFromState(h.states[s.entity], s.name || s.entity)));
     const flights = enrich(raw, home, { radius, codes: this._codes });
 
-    // Eigene Spuren mitschreiben, falls die Quelle keine liefert.
+    // Eigene Spuren und Logbücher nur bei neuen Daten fortschreiben.
     if (this._fresh) {
+      this._fresh = false;
       const keep = new Set();
       for (const f of flights) {
         keep.add(f.key);
@@ -880,12 +907,15 @@ class HaFlightsCard extends HTMLElement {
       for (const k of this._trails.keys()) if (!keep.has(k)) this._trails.delete(k);
       this._log = dayLog(this._log, flights.filter((f) => f.km <= radius), now);
       this._save(LOG_KEY, this._log);
-      for (const fd of this._fields.filter((x) => x.watch)) this._flog[fd.name] = fieldLog(this._flog[fd.name], flights, fd, now);
+      for (const fd of this._fields.filter((x) => x.watch)) {
+        this._flog[fd.name] = fieldLog(this._flog[fd.name], flights, fd, now);
+        this._regs = regulars(this._regs, flights, fd, now);
+      }
       this._save(FIELD_KEY, this._flog);
-      for (const fd of this._fields.filter((x) => x.watch)) this._regs = regulars(this._regs, flights, fd, now);
       this._save(REG_KEY, this._regs);
-      this._fresh = false;
     }
+    // Kreist es? Aus der Spur der Quelle oder der eigenen.
+    for (const f of flights) f.circling = circling(f.trail.length >= 5 ? f.trail : this._trails.get(f.key));
 
     const ov = overview(flights.filter((f) => f.km <= radius), { low: c.low, radius });
     if (this._sel && (Date.now() - this._selAt > SELECT_MS || !flights.some((f) => f.key === this._sel))) this._sel = null;
@@ -911,7 +941,7 @@ class HaFlightsCard extends HTMLElement {
     e.rows.innerHTML = list.length
       ? `<table class="num"><colgroup><col style="width:110px"><col style="width:180px"><col><col style="width:112px"><col style="width:88px"><col style="width:92px"></colgroup>
         <tr><th>Flug</th><th>Airline · Typ</th><th>Route</th><th class="r">Höhe</th><th class="r">Tempo</th><th class="r">Entfernung</th></tr>
-        ${list.slice(0, 5).map((f) => `<tr data-key="${esc(f.key)}" class="${focus && f.key === focus.key ? 'sel' : ''}"><td><b>${esc(f.label)}</b></td><td>${esc([f.airline || (f.reg && /^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.code || f.model].filter(Boolean).join(' · '))}</td><td>${esc(routeText(f, this._fieldIndex()) || (f.ground ? 'am Boden' : ''))}${f.special ? `<span class="pill ${f.special.kind === 'emergency' ? 'bad' : 'warn'}">${esc(f.special.text)}</span>` : this._regular(f) ? `<span class="pill">${esc(this._regular(f))}</span>` : ''}</td><td class="r">${f.ground ? 'Boden' : `${esc(fmtAlt(f.altM))} <span class="tr">${trend(f)}</span>`}</td><td class="r">${esc(fmtKmh(f.kmh))}</td><td class="r"><b>${esc(fmtKm(f.km))}</b></td></tr>`).join('')}</table>`
+        ${list.slice(0, 5).map((f) => `<tr data-key="${esc(f.key)}" class="${focus && f.key === focus.key ? 'sel' : ''}"><td><b>${esc(f.label)}</b></td><td>${esc([f.airline || (f.reg && /^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.code || f.model].filter(Boolean).join(' · '))}</td><td>${esc(routeText(f, this._fieldIndex()) || (f.ground ? 'am Boden' : ''))}${f.special ? `<span class="pill ${f.special.kind === 'emergency' ? 'bad' : 'warn'}">${esc(f.special.text)}</span>` : this._regular(f) ? `<span class="pill">${esc(this._regular(f))}</span>` : ''}${f.circling ? '<span class="pill warn">kreist</span>' : ''}</td><td class="r">${f.ground ? 'Boden' : `${esc(fmtAlt(f.altM))} <span class="tr">${trend(f)}</span>`}</td><td class="r">${esc(fmtKmh(f.kmh))}</td><td class="r"><b>${esc(fmtKm(f.km))}</b></td></tr>`).join('')}</table>`
       : `<div class="nolist">Gerade ist im Umkreis von ${fmtNum(radius)} km nichts unterwegs.</div>`;
 
     // Tafel oder Logbuch
