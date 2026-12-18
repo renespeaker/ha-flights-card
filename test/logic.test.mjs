@@ -14,6 +14,9 @@ import {
   group,
   isCargo,
   isDrone,
+  pathOver,
+  routeMemory,
+  learnedOver,
   hiddenBy,
   overview,
   airfields,
@@ -292,4 +295,25 @@ test('Drohnen an ADS-B-Kategorie, Typ oder Name', () => {
   assert.equal(isDrone({ category: '', code: '', model: 'MQ-9 Reaper' }), true);
   assert.equal(isDrone({ category: '', code: 'A320', model: 'Airbus A320' }), false);
   assert.equal(silhouette({ category: 'B6', code: '', reg: '' }), 'drone');
+});
+
+test('Route-Vorhersage: Bahnrichtung und gelernte Strecken', () => {
+  const field = { lat: 51.0, lon: 10.0 };
+  // Zuhause 6 km südöstlich des Platzes
+  const home = { lat: 51.0 - 6 * Math.cos(Math.PI / 4) / 111.2, lon: 10.0 + (6 * Math.sin(Math.PI / 4)) / (111.2 * Math.cos((51 * Math.PI) / 180)) };
+  const rw14 = { heading: 135, name: '14' };
+  const rw32 = { heading: 315, name: '32' };
+  assert.equal(pathOver(field, home, rw14, 'departures').level, 'over');
+  assert.equal(pathOver(field, home, rw14, 'arrivals'), null);
+  assert.equal(pathOver(field, home, rw32, 'arrivals').level, 'over');
+  assert.equal(pathOver(field, home, rw32, 'departures'), null);
+  let mem = null;
+  for (let i = 0; i < 3; i++) mem = routeMemory(mem, [{ key: `a${i}`, from: { iata: 'MUS' }, to: { iata: 'PMI' }, km: 1.2 }], 'MUS');
+  assert.deepEqual(mem.dep.PMI, { seen: 3, near: 3 });
+  // derselbe Flug zählt nur einmal
+  mem = routeMemory(mem, [{ key: 'b', from: { iata: 'MUS' }, to: { iata: 'PMI' }, km: 9 }], 'MUS');
+  mem = routeMemory(mem, [{ key: 'b', from: { iata: 'MUS' }, to: { iata: 'PMI' }, km: 8 }], 'MUS');
+  assert.deepEqual(mem.dep.PMI, { seen: 4, near: 3 });
+  assert.ok(learnedOver(mem, 'departures', 'pmi'));
+  assert.equal(learnedOver(mem, 'arrivals', 'PMI'), null);
 });

@@ -42,10 +42,10 @@ const FLIGHTS = [
 const board = (list) => ({ flights: list });
 const DEPS = board([
   { flight_number: 'EW9752', airport_city: 'Berlin', time_scheduled_departure: ts('20:30'), status: 'scheduled', gate: 'B12' },
-  { flight_number: 'TK1672', airport_city: 'Istanbul', time_scheduled_departure: ts('20:45'), time_estimated_departure: ts('21:10'), status: 'estimated', gate: 'C04' },
+  { flight_number: 'TK1672', airport_city: 'Istanbul', airport_code_iata: 'IST', time_scheduled_departure: ts('20:45'), time_estimated_departure: ts('21:10'), status: 'estimated', gate: 'C04' },
   { flight_number: 'FR1543', airport_city: 'Mailand Bergamo', time_scheduled_departure: ts('21:00'), status: 'scheduled', gate: 'D21' },
   { flight_number: 'EW466', airport_city: 'Wien', time_scheduled_departure: ts('21:15'), status: 'canceled', status_text: 'Canceled' },
-  { flight_number: 'PC1022', airport_city: 'Antalya', time_scheduled_departure: ts('21:40'), status: 'scheduled', gate: 'B07' },
+  { flight_number: 'PC1022', airport_city: 'Antalya', airport_code_iata: 'AYT', time_scheduled_departure: ts('21:40'), status: 'scheduled', gate: 'B07' },
   { flight_number: 'EW788', airport_city: 'Hamburg', time_scheduled_departure: ts('21:55'), status: 'scheduled', gate: 'B03' },
 ]);
 
@@ -111,6 +111,7 @@ for (const [file, dark] of shots) {
   await page.setContent(`<html><head><meta charset="utf-8"></head><body style="margin:0"><div id="w" style="width:1280px;height:1024px"></div>
     <script>
     localStorage.setItem('ha-flights-card.fields', ${JSON.stringify(JSON.stringify(FIELD_LOG))});
+    localStorage.setItem('ha-flights-card.routes', ${JSON.stringify(JSON.stringify({ dep: { IST: { seen: 6, near: 5 }, AYT: { seen: 4, near: 3 } }, arr: {}, keys: {} }))});
     localStorage.setItem('ha-flights-card.log', ${JSON.stringify(JSON.stringify(DAY_LOG))});
     </script><script>${card}</script><script>
     const el = document.createElement('ha-flights-card');

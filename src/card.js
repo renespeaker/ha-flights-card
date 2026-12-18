@@ -28,6 +28,9 @@ import {
   GROUPS,
   group,
   hiddenBy,
+  pathOver,
+  routeMemory,
+  learnedOver,
 } from './logic.js';
 
 const VERSION = '0.2.0';
@@ -37,6 +40,7 @@ const LOG_KEY = 'ha-flights-card.log';
 const FIELD_KEY = 'ha-flights-card.fields';
 const REG_KEY = 'ha-flights-card.regulars';
 const HIDE_KEY = 'ha-flights-card.hide';
+const ROUTE_KEY = 'ha-flights-card.routes';
 const SELECT_MS = 90000;
 const TRAIL_POINTS = 30;
 // Farbe je Art (siehe docs/design-system.md): Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Notfall --bad
@@ -181,6 +185,10 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .radar h2{flex:none}
 .chips{display:flex;gap:6px;min-width:0;margin-left:auto}
 .rc{display:flex;align-items:center;gap:6px;min-width:0}.rc .rt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.rc .pill{flex:none}
+.hint{font-size:12.5px;padding:7px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hint.mu{background:var(--inner);color:var(--muted)}
+.ov{margin-left:8px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px;background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.ov.near{background:var(--inner);color:var(--muted)}
 .rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
@@ -330,6 +338,7 @@ class HaFlightsCard extends HTMLElement {
     this._log = this._load(LOG_KEY);
     this._flog = this._load(FIELD_KEY) || {};
     this._regs = this._load(REG_KEY) || {};
+    this._routes = this._load(ROUTE_KEY);
     this._hide = new Set(this._load(HIDE_KEY) || this._config.hide || []);
     root.addEventListener('click', (ev) => this._onClick(ev));
     this._timers = [setInterval(() => this._queue(), 30000)];
@@ -456,6 +465,10 @@ class HaFlightsCard extends HTMLElement {
       }
       this._save(FIELD_KEY, this._flog);
       this._save(REG_KEY, this._regs);
+      if (c.airport && c.airport.code) {
+        this._routes = routeMemory(this._routes, flights, c.airport.code);
+        this._save(ROUTE_KEY, this._routes);
+      }
     }
     // Kreist es? Aus der Spur der Quelle oder der eigenen.
     for (const f of flights) f.circling = circling(f.trail.length >= 5 ? f.trail : this._trails.get(f.key));
@@ -523,6 +536,8 @@ class HaFlightsCard extends HTMLElement {
     const field = a && this._fields.find((f) => (a.icao && f.icao === String(a.icao).toUpperCase()) || f.name === a.name);
     const wind = a && this._num(a.wind_direction);
     const rw = field ? runwayInUse(field, flights, wind) : null;
+    this._rw = rw;
+    this._airField = field;
     const rwStat = rw ? `<div><b>Bahn ${esc(rw.name)}</b><small>Anflug aus ${esc(rw.approachFrom)}</small></div>` : '';
     if (a && (a.on_time || a.delayed || a.canceled)) {
       const on = this._num(a.on_time);
@@ -779,9 +794,25 @@ class HaFlightsCard extends HTMLElement {
     const a = this._config.airport;
     if (a && (a.departures || a.arrivals)) {
       const st = this._hass.states[this._tab === 'departures' ? a.departures : a.arrivals];
-      const rows = boardRows(st, this._tab, now, 6);
+      const dep = this._tab === 'departures';
+      const home = this._home();
+      const path = pathOver(this._airField, home, this._rw, this._tab, this._config.route_forecast);
+      const rows = boardRows(st, this._tab, now, path ? 5 : 6);
+      // Vorhersage je Flug: gelernt aus den Live-Flügen (Ziel/Herkunft führte meist über uns) oder aus der Betriebsrichtung
+      const mark = (r) => {
+        if (r.done || r.tone === 'bad') return '';
+        const learned = learnedOver(this._routes, this._tab, r.code);
+        if (learned) return '<span class="ov" title="flog meist über uns">über uns</span>';
+        if (path && path.level === 'over') return '<span class="ov">über uns</span>';
+        if (path) return '<span class="ov near">nah</span>';
+        return '';
+      };
+      const learnedAny = rows.some((r) => !r.done && learnedOver(this._routes, this._tab, r.code));
+      const hint = path && this._rw
+        ? `<div class="hint"><b>Bahn ${esc(this._rw.name)}:</b> ${dep ? 'Starts' : 'Landungen'} fliegen ${path.level === 'over' ? 'direkt über uns' : `nah an uns vorbei (${fmtKm(path.lateral)} daneben)`}, etwa ${fmtKm(path.km)} ${dep ? 'nach dem Abheben' : 'vor dem Aufsetzen'}</div>`
+        : this._rw ? `<div class="hint mu">Bahn ${esc(this._rw.name)}: ${dep ? 'Steigflug' : 'Endanflug'} führt nicht über uns${learnedAny ? ' · markiert: kam bisher meist über uns' : ''}</div>` : '';
       e.board.innerHTML = rows.length
-        ? rows.map((r) => `<div class="dep num${r.done ? ' done' : ''}"><span class="t">${esc(r.time)}</span><span class="f">${esc(r.flight)}</span><span class="d">${esc(r.place)}</span><span class="pill ${r.tone}">${esc(r.word)}</span><span class="g">${esc(r.gate)}</span></div>`).join('')
+        ? hint + rows.map((r) => `<div class="dep num${r.done ? ' done' : ''}"><span class="t">${esc(r.time)}</span><span class="f">${esc(r.flight)}</span><span class="d">${esc(r.place)}${mark(r)}</span><span class="pill ${r.tone}">${esc(r.word)}</span><span class="g">${esc(r.gate)}</span></div>`).join('')
         : '<div class="nolist">Keine Flüge in der Tafel. Ist in der Integration ein Flughafen eingetragen („Airport track“)?</div>';
       return;
     }

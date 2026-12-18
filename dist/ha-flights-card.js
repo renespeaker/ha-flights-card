@@ -501,6 +501,79 @@ function runwayInUse(field, flights, windFrom) {
 }
 
 /**
+ * Lage des Zuhauses zur Bahn: along = km entlang der Richtung heading ab Platz (+ voraus), lateral = km seitlich.
+ */
+function corridor(field, home, heading) {
+  const o = offsetKm(field, home);
+  const north = -o.y;
+  const r = (heading * Math.PI) / 180;
+  return { along: o.x * Math.sin(r) + north * Math.cos(r), lateral: Math.abs(o.x * Math.cos(r) - north * Math.sin(r)) };
+}
+
+/**
+ * Kommen Starts bzw. Landungen bei dieser Betriebsrichtung über uns?
+ * Starts fliegen nach dem Abheben erst geradeaus in Richtung rw.heading, Landungen kommen auf der Verlängerung von hinten.
+ * Gibt { level: 'over' | 'near', km, lateral } oder null.
+ */
+function pathOver(field, home, rw, kind, opt = {}) {
+  if (!field || !home || !rw) return null;
+  const c = corridor(field, home, rw.heading);
+  const along = kind === 'departures' ? c.along : -c.along;
+  const maxAlong = opt.max_km ?? 25;
+  if (along < 0.5 || along > maxAlong) return null;
+  // Der Korridor wird mit der Entfernung breiter, weil die Flugzeuge früher oder später abdrehen.
+  const over = (opt.over_km ?? 1.5) + along * 0.05;
+  const near = (opt.near_km ?? 3) + along * 0.1;
+  if (c.lateral <= over) return { level: 'over', km: Math.round(along * 10) / 10, lateral: Math.round(c.lateral * 10) / 10 };
+  if (c.lateral <= near) return { level: 'near', km: Math.round(along * 10) / 10, lateral: Math.round(c.lateral * 10) / 10 };
+  return null;
+}
+
+/**
+ * Gedächtnis, welche Ziele bzw. Herkünfte über uns führen: aus den Live-Flügen lernen.
+ * state: { dep: { CODE: { seen, near } }, arr: { … }, keys: { flugKey: 'dep:CODE' } }
+ * Ein Flug zählt einmal als gesehen; kommt er dem Zuhause näher als nearKm, zählt er auch als „nah“.
+ */
+function routeMemory(state, flights, airportCode, nearKm = 3) {
+  const s = state ? { dep: { ...state.dep }, arr: { ...state.arr }, keys: { ...state.keys } } : { dep: {}, arr: {}, keys: {} };
+  const code = String(airportCode || '').toUpperCase();
+  if (!code) return s;
+  const live = new Set();
+  for (const f of flights) {
+    const from = (f.from && (f.from.iata || '')).toUpperCase();
+    const to = (f.to && (f.to.iata || '')).toUpperCase();
+    let side = null;
+    let other = '';
+    if (from === code && to) [side, other] = ['dep', to];
+    else if (to === code && from) [side, other] = ['arr', from];
+    if (!side) continue;
+    live.add(f.key);
+    const k = `${side}:${other}`;
+    const rec = { ...(s[side][other] || { seen: 0, near: 0 }) };
+    const was = s.keys[f.key];
+    if (!was) {
+      rec.seen += 1;
+      s.keys[f.key] = `${k}:0`;
+    }
+    if (f.km <= nearKm && !String(s.keys[f.key]).endsWith(':1')) {
+      rec.near += 1;
+      s.keys[f.key] = `${k}:1`;
+    }
+    s[side][other] = rec;
+  }
+  for (const k of Object.keys(s.keys)) if (!live.has(k)) delete s.keys[k];
+  return s;
+}
+
+/** Aus dem Gedächtnis: führt die Strecke meist über uns? Ab 3 Beobachtungen und der Hälfte nah. */
+function learnedOver(mem, kind, code) {
+  const rec = mem && mem[kind === 'departures' ? 'dep' : 'arr'] && mem[kind === 'departures' ? 'dep' : 'arr'][String(code || '').toUpperCase()];
+  if (!rec || rec.seen < 3) return null;
+  const share = rec.near / rec.seen;
+  return share >= 0.5 ? { share, seen: rec.seen } : null;
+}
+
+/**
  * Logbuch eines beobachteten Flugplatzes fortschreiben.
  * state: { day, seen: {key: {ground, alt, t}}, events: [{t, kind, label, type}], starts, landings }
  * Ein Start ist ein Wechsel von Boden/sehr tief zu steigend in der Luft, eine Landung umgekehrt
@@ -630,6 +703,7 @@ function boardRows(st, kind, now, max = 6) {
         time: plan ? clock(new Date(plan * 1000)) : '',
         flight: str(f.flight_number || f.callsign),
         place: str(f.airport_city || f.airport_name || f.airport_code_iata),
+        code: str(f.airport_code_iata).toUpperCase(),
         gate: str(f.gate) || '–',
         tone,
         word,
@@ -658,6 +732,7 @@ const LOG_KEY = 'ha-flights-card.log';
 const FIELD_KEY = 'ha-flights-card.fields';
 const REG_KEY = 'ha-flights-card.regulars';
 const HIDE_KEY = 'ha-flights-card.hide';
+const ROUTE_KEY = 'ha-flights-card.routes';
 const SELECT_MS = 90000;
 const TRAIL_POINTS = 30;
 // Farbe je Art (siehe docs/design-system.md): Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Notfall --bad
@@ -802,6 +877,10 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .radar h2{flex:none}
 .chips{display:flex;gap:6px;min-width:0;margin-left:auto}
 .rc{display:flex;align-items:center;gap:6px;min-width:0}.rc .rt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.rc .pill{flex:none}
+.hint{font-size:12.5px;padding:7px 10px;border-radius:8px;background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hint.mu{background:var(--inner);color:var(--muted)}
+.ov{margin-left:8px;font-size:11px;font-weight:700;padding:2px 7px;border-radius:10px;background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.ov.near{background:var(--inner);color:var(--muted)}
 .rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
@@ -951,6 +1030,7 @@ class HaFlightsCard extends HTMLElement {
     this._log = this._load(LOG_KEY);
     this._flog = this._load(FIELD_KEY) || {};
     this._regs = this._load(REG_KEY) || {};
+    this._routes = this._load(ROUTE_KEY);
     this._hide = new Set(this._load(HIDE_KEY) || this._config.hide || []);
     root.addEventListener('click', (ev) => this._onClick(ev));
     this._timers = [setInterval(() => this._queue(), 30000)];
@@ -1077,6 +1157,10 @@ class HaFlightsCard extends HTMLElement {
       }
       this._save(FIELD_KEY, this._flog);
       this._save(REG_KEY, this._regs);
+      if (c.airport && c.airport.code) {
+        this._routes = routeMemory(this._routes, flights, c.airport.code);
+        this._save(ROUTE_KEY, this._routes);
+      }
     }
     // Kreist es? Aus der Spur der Quelle oder der eigenen.
     for (const f of flights) f.circling = circling(f.trail.length >= 5 ? f.trail : this._trails.get(f.key));
@@ -1144,6 +1228,8 @@ class HaFlightsCard extends HTMLElement {
     const field = a && this._fields.find((f) => (a.icao && f.icao === String(a.icao).toUpperCase()) || f.name === a.name);
     const wind = a && this._num(a.wind_direction);
     const rw = field ? runwayInUse(field, flights, wind) : null;
+    this._rw = rw;
+    this._airField = field;
     const rwStat = rw ? `<div><b>Bahn ${esc(rw.name)}</b><small>Anflug aus ${esc(rw.approachFrom)}</small></div>` : '';
     if (a && (a.on_time || a.delayed || a.canceled)) {
       const on = this._num(a.on_time);
@@ -1400,9 +1486,25 @@ class HaFlightsCard extends HTMLElement {
     const a = this._config.airport;
     if (a && (a.departures || a.arrivals)) {
       const st = this._hass.states[this._tab === 'departures' ? a.departures : a.arrivals];
-      const rows = boardRows(st, this._tab, now, 6);
+      const dep = this._tab === 'departures';
+      const home = this._home();
+      const path = pathOver(this._airField, home, this._rw, this._tab, this._config.route_forecast);
+      const rows = boardRows(st, this._tab, now, path ? 5 : 6);
+      // Vorhersage je Flug: gelernt aus den Live-Flügen (Ziel/Herkunft führte meist über uns) oder aus der Betriebsrichtung
+      const mark = (r) => {
+        if (r.done || r.tone === 'bad') return '';
+        const learned = learnedOver(this._routes, this._tab, r.code);
+        if (learned) return '<span class="ov" title="flog meist über uns">über uns</span>';
+        if (path && path.level === 'over') return '<span class="ov">über uns</span>';
+        if (path) return '<span class="ov near">nah</span>';
+        return '';
+      };
+      const learnedAny = rows.some((r) => !r.done && learnedOver(this._routes, this._tab, r.code));
+      const hint = path && this._rw
+        ? `<div class="hint"><b>Bahn ${esc(this._rw.name)}:</b> ${dep ? 'Starts' : 'Landungen'} fliegen ${path.level === 'over' ? 'direkt über uns' : `nah an uns vorbei (${fmtKm(path.lateral)} daneben)`}, etwa ${fmtKm(path.km)} ${dep ? 'nach dem Abheben' : 'vor dem Aufsetzen'}</div>`
+        : this._rw ? `<div class="hint mu">Bahn ${esc(this._rw.name)}: ${dep ? 'Steigflug' : 'Endanflug'} führt nicht über uns${learnedAny ? ' · markiert: kam bisher meist über uns' : ''}</div>` : '';
       e.board.innerHTML = rows.length
-        ? rows.map((r) => `<div class="dep num${r.done ? ' done' : ''}"><span class="t">${esc(r.time)}</span><span class="f">${esc(r.flight)}</span><span class="d">${esc(r.place)}</span><span class="pill ${r.tone}">${esc(r.word)}</span><span class="g">${esc(r.gate)}</span></div>`).join('')
+        ? hint + rows.map((r) => `<div class="dep num${r.done ? ' done' : ''}"><span class="t">${esc(r.time)}</span><span class="f">${esc(r.flight)}</span><span class="d">${esc(r.place)}${mark(r)}</span><span class="pill ${r.tone}">${esc(r.word)}</span><span class="g">${esc(r.gate)}</span></div>`).join('')
         : '<div class="nolist">Keine Flüge in der Tafel. Ist in der Integration ein Flughafen eingetragen („Airport track“)?</div>';
       return;
     }

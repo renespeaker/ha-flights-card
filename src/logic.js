@@ -499,6 +499,79 @@ export function runwayInUse(field, flights, windFrom) {
 }
 
 /**
+ * Lage des Zuhauses zur Bahn: along = km entlang der Richtung heading ab Platz (+ voraus), lateral = km seitlich.
+ */
+export function corridor(field, home, heading) {
+  const o = offsetKm(field, home);
+  const north = -o.y;
+  const r = (heading * Math.PI) / 180;
+  return { along: o.x * Math.sin(r) + north * Math.cos(r), lateral: Math.abs(o.x * Math.cos(r) - north * Math.sin(r)) };
+}
+
+/**
+ * Kommen Starts bzw. Landungen bei dieser Betriebsrichtung über uns?
+ * Starts fliegen nach dem Abheben erst geradeaus in Richtung rw.heading, Landungen kommen auf der Verlängerung von hinten.
+ * Gibt { level: 'over' | 'near', km, lateral } oder null.
+ */
+export function pathOver(field, home, rw, kind, opt = {}) {
+  if (!field || !home || !rw) return null;
+  const c = corridor(field, home, rw.heading);
+  const along = kind === 'departures' ? c.along : -c.along;
+  const maxAlong = opt.max_km ?? 25;
+  if (along < 0.5 || along > maxAlong) return null;
+  // Der Korridor wird mit der Entfernung breiter, weil die Flugzeuge früher oder später abdrehen.
+  const over = (opt.over_km ?? 1.5) + along * 0.05;
+  const near = (opt.near_km ?? 3) + along * 0.1;
+  if (c.lateral <= over) return { level: 'over', km: Math.round(along * 10) / 10, lateral: Math.round(c.lateral * 10) / 10 };
+  if (c.lateral <= near) return { level: 'near', km: Math.round(along * 10) / 10, lateral: Math.round(c.lateral * 10) / 10 };
+  return null;
+}
+
+/**
+ * Gedächtnis, welche Ziele bzw. Herkünfte über uns führen: aus den Live-Flügen lernen.
+ * state: { dep: { CODE: { seen, near } }, arr: { … }, keys: { flugKey: 'dep:CODE' } }
+ * Ein Flug zählt einmal als gesehen; kommt er dem Zuhause näher als nearKm, zählt er auch als „nah“.
+ */
+export function routeMemory(state, flights, airportCode, nearKm = 3) {
+  const s = state ? { dep: { ...state.dep }, arr: { ...state.arr }, keys: { ...state.keys } } : { dep: {}, arr: {}, keys: {} };
+  const code = String(airportCode || '').toUpperCase();
+  if (!code) return s;
+  const live = new Set();
+  for (const f of flights) {
+    const from = (f.from && (f.from.iata || '')).toUpperCase();
+    const to = (f.to && (f.to.iata || '')).toUpperCase();
+    let side = null;
+    let other = '';
+    if (from === code && to) [side, other] = ['dep', to];
+    else if (to === code && from) [side, other] = ['arr', from];
+    if (!side) continue;
+    live.add(f.key);
+    const k = `${side}:${other}`;
+    const rec = { ...(s[side][other] || { seen: 0, near: 0 }) };
+    const was = s.keys[f.key];
+    if (!was) {
+      rec.seen += 1;
+      s.keys[f.key] = `${k}:0`;
+    }
+    if (f.km <= nearKm && !String(s.keys[f.key]).endsWith(':1')) {
+      rec.near += 1;
+      s.keys[f.key] = `${k}:1`;
+    }
+    s[side][other] = rec;
+  }
+  for (const k of Object.keys(s.keys)) if (!live.has(k)) delete s.keys[k];
+  return s;
+}
+
+/** Aus dem Gedächtnis: führt die Strecke meist über uns? Ab 3 Beobachtungen und der Hälfte nah. */
+export function learnedOver(mem, kind, code) {
+  const rec = mem && mem[kind === 'departures' ? 'dep' : 'arr'] && mem[kind === 'departures' ? 'dep' : 'arr'][String(code || '').toUpperCase()];
+  if (!rec || rec.seen < 3) return null;
+  const share = rec.near / rec.seen;
+  return share >= 0.5 ? { share, seen: rec.seen } : null;
+}
+
+/**
  * Logbuch eines beobachteten Flugplatzes fortschreiben.
  * state: { day, seen: {key: {ground, alt, t}}, events: [{t, kind, label, type}], starts, landings }
  * Ein Start ist ein Wechsel von Boden/sehr tief zu steigend in der Luft, eine Landung umgekehrt
@@ -628,6 +701,7 @@ export function boardRows(st, kind, now, max = 6) {
         time: plan ? clock(new Date(plan * 1000)) : '',
         flight: str(f.flight_number || f.callsign),
         place: str(f.airport_city || f.airport_name || f.airport_code_iata),
+        code: str(f.airport_code_iata).toUpperCase(),
         gate: str(f.gate) || '–',
         tone,
         word,

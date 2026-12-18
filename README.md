@@ -116,3 +116,12 @@ Farben je Art: Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Cargo braun,
 ## Über dem Dach
 
 Fliegt etwas tief über das Zuhause (`low`) oder zeigt sein Kurs innerhalb der nächsten Minuten direkt auf uns zu (`approach`), leuchtet der Kopf der Karte auf und nennt es: „Kommt auf uns zu: D-EMFT · in etwa 2 Minuten direkt über uns“. Im Radar zeigt eine gestrichelte Linie, wo es vorbeikommt.
+
+## Kommt der Flug über uns? (Abflug-/Ankunftstafel)
+
+Die Tafel sagt für die Flüge deines Flughafens voraus, ob sie über euch fliegen:
+
+- **Aus der Betriebsrichtung:** Liegt das Zuhause in der Verlängerung der Bahn, die gerade benutzt wird (Starts geradeaus voraus, Landungen auf dem Endanflug von hinten), steht oben z. B. „Bahn 14: Starts fliegen direkt über uns, etwa 6 km nach dem Abheben“ und jeder Flug bekommt „über uns“ oder „nah“.
+- **Gelernt:** Die Karte merkt sich, welche Ziele und Herkünfte in den Live-Daten nah an euch vorbeigekommen sind (näher als 3 km). Ab drei Beobachtungen und wenn mindestens die Hälfte nah war, bekommt der Flug „über uns“, auch wenn er erst nach dem Steigflug zu euch abdreht. Dafür muss bei `airport` der `code` (IATA) eingetragen sein.
+
+Einstellbar über `route_forecast: { max_km: 25, over_km: 1.5, near_km: 3 }`.
