@@ -171,9 +171,20 @@ const LIGHT = /^(C1[5-9]\d|C2[01]\d|PA\d{2}|P28[A-Z]?|DA[24]\d|DR\d{2}|TB\d{1,2}
 const GLIDER = /^(DG\d+|ASK\d+|ASW\d+|ASG\d+|LS\d|DISC|DUO|ARCP|VENT|NIMB|GLID|G10\d|G103|SZD\d+|ANTA)$/;
 
 /** Silhouette: heli, glider, light (Kleinflugzeug, UL), prop (Turboprop) oder jet. */
+/** Drohnen-Typen (große Drohnen mit Transponder; kleine Hobby-Drohnen senden kein ADS-B). */
+const DRONE_TYPES = ['Q1', 'Q4', 'Q9', 'Q25', 'MQ1', 'MQ9', 'RQ4', 'RQ7', 'HRON', 'HERN', 'PRDT', 'REAP', 'LUNA', 'EUHK', 'UAV', 'DRON', 'UAS'];
+
+/** Drohne? ADS-B-Kategorie B6 (UAV), Drohnen-Typ oder „drone/UAV/unbemannt“ in Kategorie, Modell oder Betreiber. */
+function isDrone(f) {
+  if (/^B6$/i.test(f.category || '')) return true;
+  if (DRONE_TYPES.includes((f.code || '').toUpperCase())) return true;
+  return /dro(ne|hne)|\bUAV\b|\bUAS\b|unmanned|unbemannt|reaper|heron|global hawk/i.test([f.category, f.model, f.airline].filter(Boolean).join(' '));
+}
+
 function silhouette(f) {
   const c = f.code;
   const reg = f.reg;
+  if (isDrone(f)) return 'drone';
   if (/heli/i.test(f.category) || HELI.test(c) || /^D-H/.test(reg)) return 'heli';
   if (GLIDER.test(c) || /^D-(\d|K)/.test(reg)) return 'glider';
   if (LIGHT_SET.has(c) || LIGHT.test(c) || /^D-[EM]/.test(reg)) return 'light';
@@ -262,20 +273,41 @@ function special(f, codes = DEFAULT_CODES) {
   return null;
 }
 
+/** ICAO-Kürzel von Fracht-Airlines (DHL, UPS, FedEx, Post …). Eigene über cargo_codes. */
+const CARGO_CODES = [
+  'DHK', 'BCS', 'DHX', 'DAE', 'EAT', 'DHL', // DHL (European Air Transport Leipzig, DHL Air UK …)
+  'UPS', 'FDX', 'TAY', 'ABR', 'SWN', 'BOX', 'GEC', 'CLX', 'ICV', 'MPH', 'CKS', 'GTI', 'PAC', 'NCA', 'ABW', 'CLU',
+  'AHK', 'CAO', 'CKK', 'CSS', 'SQC', 'KZR', 'TPA', 'NPT', 'RCF', 'MNB', 'BSC', 'LCO', 'QAC', 'ETC', 'CHG', 'JOS',
+];
+
+/** Frachtflug? Am Kürzel, am Airline-Namen oder an Frachter-Typen („767-300F“, „Freighter“). */
+function isCargo(f, extra = []) {
+  const cs = (f.callsign || '').replace(/\s/g, '').toUpperCase();
+  const op = (f.op || (/^[A-Z]{3}\d/.test(cs) ? cs.slice(0, 3) : '')).toUpperCase();
+  if (op && (CARGO_CODES.includes(op) || extra.map((c) => String(c).toUpperCase()).includes(op))) return true;
+  if (/cargo|fracht|freight|\bDHL\b|\bUPS\b|fedex|logistic|\bpost\b/i.test(f.airline || '')) return true;
+  return /freighter|\d[0-9A-Z-]*F$/i.test((f.model || '').trim());
+}
+
 /** Gruppen für die Filter-Chips, in Anzeige-Reihenfolge. */
 const GROUPS = [
   ['line', 'Linie'],
+  ['cargo', 'Cargo'],
+  ['drone', 'Drohne'],
   ['private', 'Privat'],
   ['police', 'Polizei'],
   ['rescue', 'Rettung'],
   ['military', 'Militär'],
 ];
 
-/** Gruppe eines (angereicherten) Flugs: Linie, Privat, Polizei, Rettung (mit ADAC) oder Militär. */
+/** Gruppe eines (angereicherten) Flugs: Linie, Cargo, Drohne, Privat, Polizei, Rettung (mit ADAC) oder Militär. */
 function group(f) {
+  if (f.cargo === undefined) f.cargo = isCargo(f);
   const k = f.special && f.special.kind;
   if (k === 'police' || k === 'military') return k;
   if (k === 'rescue' || k === 'adac') return 'rescue';
+  if (f.shape === 'drone' || isDrone(f)) return 'drone';
+  if (f.cargo) return 'cargo';
   return f.airline || f.number || /^[A-Z]{3}\d/.test(f.callsign || '') ? 'line' : 'private';
 }
 
@@ -294,6 +326,7 @@ function enrich(flights, home, opt = {}) {
       const o = offsetKm(home, f);
       const e = { ...f, km: Math.round(d * 10) / 10, x: o.x, y: o.y, shape: silhouette(f), special: special(f, opt.codes) };
       e.approach = approach(e, opt.approach);
+      e.cargo = isCargo(e, opt.cargo);
       return e;
     })
     .filter((f) => !opt.radius || f.km <= opt.radius * 1.5)
@@ -648,13 +681,16 @@ const MARKER = {
   prop: '<path class="body" d="M0 -8L5.5 6L0 3.5L-5.5 6Z"/>',
   light: '<circle class="body" r="4.6"/><path class="body" d="M-1.6 -4.2L0 -9L1.6 -4.2Z"/>',
   glider: '<circle class="body" r="4.2"/><path class="body" d="M-1.6 -3.8L0 -8.5L1.6 -3.8Z"/>',
+  drone: '<path class="body" d="M0 -7L7 0L0 7L-7 0Z"/><circle class="body" cx="0" cy="-9" r="2"/><circle class="body" cx="9" cy="0" r="2"/><circle class="body" cx="0" cy="9" r="2"/><circle class="body" cx="-9" cy="0" r="2"/>',
   heli: '<rect class="body" x="-8.5" y="-1.7" width="17" height="3.4" rx="1.7" transform="rotate(45)"/><rect class="body" x="-8.5" y="-1.7" width="17" height="3.4" rx="1.7" transform="rotate(-45)"/><circle class="body" r="3.4"/>',
 };
 // markers: triangles – schlichte Dreiecke ohne Kerbe
 const MARKER_TRI = { ...MARKER, jet: '<path class="body" d="M0 -9L6 7H-6Z"/>', prop: '<path class="body" d="M0 -7.5L5 6H-5Z"/>' };
 const SIZE = { jet: 1.05, prop: 1, light: 0.85, glider: 0.9, heli: 0.95 };
 const shapeSvg = (shape, cls) =>
-  shape === 'heli'
+  shape === 'drone'
+    ? `<g transform="scale(1.4)">${MARKER.drone.replace(/class="body"/g, `class="${cls}"`)}</g>`
+    : shape === 'heli'
     ? `<path class="${cls}" d="${SHAPES.heli.split('M-11')[0]}"/><path class="rotor" d="M-11-11l22 22M11-11l-22 22"/>`
     : `<path class="${cls}" d="${SHAPES[shape] || SHAPES.jet}"/>`;
 
@@ -666,10 +702,10 @@ const STYLE = `
 :host{display:block;position:relative;overflow:hidden;box-sizing:border-box;font-family:Inter,Roboto,system-ui,sans-serif;background:var(--bg);
   --bg:#F2F4F6;--card:#FFFFFF;--inner:#EEF1F4;--line:#D9DFE5;--text:#16202A;--muted:#55626E;--border:#B5C0CA;
   --accent:#F2B544;--acc-t:#8A5A00;--good:#1E9E7A;--warn:#C98A00;--bad:#D64545;
-  --police:#2F45B5;--rescue:#C4162F;--adac:#FFC400;--adac-t:#6B5200;--military:#5F7A1F}
+  --police:#2F45B5;--rescue:#C4162F;--adac:#FFC400;--adac-t:#6B5200;--military:#5F7A1F;--cargo:#8A5A2B;--drone:#B0308F}
 :host([data-theme="dark"]){--bg:#0F1418;--card:#182028;--inner:#1F2933;--line:#26313B;--text:#E8EEF2;--muted:#9AA8B4;--border:#33414D;
   --acc-t:#F2B544;--good:#5FD4B1;--warn:#F2B544;--bad:#FF6B6B;
-  --police:#8796FF;--rescue:#FF5C72;--adac:#FFD43B;--adac-t:#FFD43B;--military:#A8C657}
+  --police:#8796FF;--rescue:#FF5C72;--adac:#FFD43B;--adac-t:#FFD43B;--military:#A8C657;--cargo:#D29A62;--drone:#F07AD6}
 *{box-sizing:border-box}
 .stage{position:absolute;left:0;top:0;width:${DESIGN_W}px;height:${DESIGN_H}px;transform-origin:0 0;padding:16px;display:grid;gap:12px;
   grid-template-columns:384px 384px 456px;grid-template-rows:112px 530px minmax(0,1fr);
@@ -738,6 +774,8 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .trail.res{stroke:var(--rescue);opacity:1}
 .trail.adac{stroke:var(--adac);opacity:1}
 .trail.mil{stroke:var(--military);opacity:1}
+.trail.cargo{stroke:var(--cargo);opacity:.9}
+.trail.drone{stroke:var(--drone);opacity:1}
 .ac{cursor:pointer}
 .ac .body{fill:var(--text)}
 .ac .rotor{stroke:var(--text);stroke-width:1.6;fill:none;opacity:.6}
@@ -749,6 +787,8 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .ac.res .body{fill:var(--rescue)}
 .ac.adac .body{fill:var(--adac);stroke:#6B5200}
 .ac.mil .body{fill:var(--military)}
+.ac.cargo .body{fill:var(--cargo)}
+.ac.drone .body{fill:var(--drone)}
 .ac.sp .rotor{stroke:var(--warn);opacity:1}.ac.em .rotor{stroke:var(--bad);opacity:1}.ac.pol .rotor{stroke:var(--police);opacity:1}
 .ac.res .rotor{stroke:var(--rescue);opacity:1}.ac.adac .rotor{stroke:#B38900;opacity:1}.ac.mil .rotor{stroke:var(--military);opacity:1}
 .aim{stroke:var(--warn);stroke-width:2;stroke-dasharray:6 4}
@@ -767,6 +807,8 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .chip.police i{background:var(--police)}
 .chip.rescue i{background:var(--rescue)}
 .chip.military i{background:var(--military)}
+.chip.cargo i{background:var(--cargo)}
+.chip.drone i{background:var(--drone)}
 .chip.off{background:none;color:var(--muted);box-shadow:inset 0 0 0 1px var(--line);text-decoration:line-through}
 .chip.off i{opacity:.35}
 
@@ -895,7 +937,7 @@ class HaFlightsCard extends HTMLElement {
       <div class="card next" id="next"></div>
       <div class="card list"><div class="hd"><h2>Im Umkreis</h2><span class="r num" id="lr"></span></div><div id="rows"></div></div>
       <div class="card board">${a && (a.departures || a.arrivals)
-        ? `<div class="hd"><div class="tabs">${a.departures ? '<button class="tab on" data-tab="departures">Abflüge</button>' : ''}${a.arrivals ? `<button class="tab${a.departures ? '' : ' on'}" data-tab="arrivals">Ankünfte</button>` : ''}</div><span class="r">${esc(a.code || a.name || '')}</span></div><div id="board"></div>`
+        ? `<div class="hd"><h2>${esc(a.name ? `Flughafen ${a.name}` : 'Flughafen')}${a.code ? ` · ${esc(a.code)}` : ''}</h2><div class="tabs r">${a.departures ? '<button class="tab on" data-tab="departures">Abflüge</button>' : ''}${a.arrivals ? `<button class="tab${a.departures ? '' : ' on'}" data-tab="arrivals">Ankünfte</button>` : ''}</div></div><div id="board"></div>`
         : `<div class="hd"><h2>${esc(watch ? `Logbuch ${watch.name}` : 'Logbuch heute')}</h2><span class="r num" id="br"></span></div><div id="board"></div>`}</div>
     </div>`;
     const root = this.shadowRoot;
@@ -1010,7 +1052,7 @@ class HaFlightsCard extends HTMLElement {
     }
     const radius = Number(c.radius_km) || 15;
     const raw = merge(c.sources.map((s) => flightsFromState(h.states[s.entity], s.name || s.entity)));
-    const flights = enrich(raw, home, { radius, codes: this._codes, approach: c.approach });
+    const flights = enrich(raw, home, { radius, codes: this._codes, approach: c.approach, cargo: c.cargo_codes || [] });
 
     // Eigene Spuren und Logbücher nur bei neuen Daten fortschreiben.
     if (this._fresh) {
@@ -1220,7 +1262,7 @@ class HaFlightsCard extends HTMLElement {
 
     const cat = (f) => {
       if (f.special) return { emergency: 'em', police: 'pol', rescue: 'res', adac: 'adac', military: 'mil' }[f.special.kind] || 'sp';
-      return isLow(f, this._config.low) || f.approach ? 'sp' : '';
+      return isLow(f, this._config.low) || f.approach ? 'sp' : f.shape === 'drone' ? 'drone' : f.cargo ? 'cargo' : '';
     };
     // Spuren
     const order = [...shown].sort((a, b) => isSel(a) - isSel(b));

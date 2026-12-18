@@ -12,6 +12,8 @@ import {
   enrich,
   approach,
   group,
+  isCargo,
+  isDrone,
   hiddenBy,
   overview,
   airfields,
@@ -274,4 +276,20 @@ test('ADAC wird am Betreiber erkannt', () => {
   const f = { squawk: '', callsign: 'CHX8', op: '', airline: 'ADAC Luftrettung', hex: '' };
   assert.equal(special(f).kind, 'adac');
   assert.equal(special({ ...f, airline: 'DRF Luftrettung' }).kind, 'rescue');
+});
+
+test('Cargo an Kürzel, Name oder Frachter-Typ', () => {
+  assert.equal(isCargo({ callsign: 'BCS4AB', op: '', airline: '' }), true);
+  assert.equal(isCargo({ callsign: 'UPS237', op: 'UPS', airline: 'UPS' }), true);
+  assert.equal(isCargo({ callsign: 'XYZ1', op: '', airline: '', model: 'Boeing 767-300F' }), true);
+  assert.equal(isCargo({ callsign: 'EWG582', op: 'EWG', airline: 'Eurowings', model: 'Airbus A320' }), false);
+  assert.equal(group({ callsign: 'UPS237', op: 'UPS', airline: 'UPS', number: '5X237' }), 'cargo');
+});
+
+test('Drohnen an ADS-B-Kategorie, Typ oder Name', () => {
+  assert.equal(isDrone({ category: 'B6', code: '', model: '' }), true);
+  assert.equal(isDrone({ category: '', code: 'HRON', model: '' }), true);
+  assert.equal(isDrone({ category: '', code: '', model: 'MQ-9 Reaper' }), true);
+  assert.equal(isDrone({ category: '', code: 'A320', model: 'Airbus A320' }), false);
+  assert.equal(silhouette({ category: 'B6', code: '', reg: '' }), 'drone');
 });

@@ -169,9 +169,20 @@ const LIGHT = /^(C1[5-9]\d|C2[01]\d|PA\d{2}|P28[A-Z]?|DA[24]\d|DR\d{2}|TB\d{1,2}
 const GLIDER = /^(DG\d+|ASK\d+|ASW\d+|ASG\d+|LS\d|DISC|DUO|ARCP|VENT|NIMB|GLID|G10\d|G103|SZD\d+|ANTA)$/;
 
 /** Silhouette: heli, glider, light (Kleinflugzeug, UL), prop (Turboprop) oder jet. */
+/** Drohnen-Typen (große Drohnen mit Transponder; kleine Hobby-Drohnen senden kein ADS-B). */
+export const DRONE_TYPES = ['Q1', 'Q4', 'Q9', 'Q25', 'MQ1', 'MQ9', 'RQ4', 'RQ7', 'HRON', 'HERN', 'PRDT', 'REAP', 'LUNA', 'EUHK', 'UAV', 'DRON', 'UAS'];
+
+/** Drohne? ADS-B-Kategorie B6 (UAV), Drohnen-Typ oder „drone/UAV/unbemannt“ in Kategorie, Modell oder Betreiber. */
+export function isDrone(f) {
+  if (/^B6$/i.test(f.category || '')) return true;
+  if (DRONE_TYPES.includes((f.code || '').toUpperCase())) return true;
+  return /dro(ne|hne)|\bUAV\b|\bUAS\b|unmanned|unbemannt|reaper|heron|global hawk/i.test([f.category, f.model, f.airline].filter(Boolean).join(' '));
+}
+
 export function silhouette(f) {
   const c = f.code;
   const reg = f.reg;
+  if (isDrone(f)) return 'drone';
   if (/heli/i.test(f.category) || HELI.test(c) || /^D-H/.test(reg)) return 'heli';
   if (GLIDER.test(c) || /^D-(\d|K)/.test(reg)) return 'glider';
   if (LIGHT_SET.has(c) || LIGHT.test(c) || /^D-[EM]/.test(reg)) return 'light';
@@ -260,20 +271,41 @@ export function special(f, codes = DEFAULT_CODES) {
   return null;
 }
 
+/** ICAO-Kürzel von Fracht-Airlines (DHL, UPS, FedEx, Post …). Eigene über cargo_codes. */
+export const CARGO_CODES = [
+  'DHK', 'BCS', 'DHX', 'DAE', 'EAT', 'DHL', // DHL (European Air Transport Leipzig, DHL Air UK …)
+  'UPS', 'FDX', 'TAY', 'ABR', 'SWN', 'BOX', 'GEC', 'CLX', 'ICV', 'MPH', 'CKS', 'GTI', 'PAC', 'NCA', 'ABW', 'CLU',
+  'AHK', 'CAO', 'CKK', 'CSS', 'SQC', 'KZR', 'TPA', 'NPT', 'RCF', 'MNB', 'BSC', 'LCO', 'QAC', 'ETC', 'CHG', 'JOS',
+];
+
+/** Frachtflug? Am Kürzel, am Airline-Namen oder an Frachter-Typen („767-300F“, „Freighter“). */
+export function isCargo(f, extra = []) {
+  const cs = (f.callsign || '').replace(/\s/g, '').toUpperCase();
+  const op = (f.op || (/^[A-Z]{3}\d/.test(cs) ? cs.slice(0, 3) : '')).toUpperCase();
+  if (op && (CARGO_CODES.includes(op) || extra.map((c) => String(c).toUpperCase()).includes(op))) return true;
+  if (/cargo|fracht|freight|\bDHL\b|\bUPS\b|fedex|logistic|\bpost\b/i.test(f.airline || '')) return true;
+  return /freighter|\d[0-9A-Z-]*F$/i.test((f.model || '').trim());
+}
+
 /** Gruppen für die Filter-Chips, in Anzeige-Reihenfolge. */
 export const GROUPS = [
   ['line', 'Linie'],
+  ['cargo', 'Cargo'],
+  ['drone', 'Drohne'],
   ['private', 'Privat'],
   ['police', 'Polizei'],
   ['rescue', 'Rettung'],
   ['military', 'Militär'],
 ];
 
-/** Gruppe eines (angereicherten) Flugs: Linie, Privat, Polizei, Rettung (mit ADAC) oder Militär. */
+/** Gruppe eines (angereicherten) Flugs: Linie, Cargo, Drohne, Privat, Polizei, Rettung (mit ADAC) oder Militär. */
 export function group(f) {
+  if (f.cargo === undefined) f.cargo = isCargo(f);
   const k = f.special && f.special.kind;
   if (k === 'police' || k === 'military') return k;
   if (k === 'rescue' || k === 'adac') return 'rescue';
+  if (f.shape === 'drone' || isDrone(f)) return 'drone';
+  if (f.cargo) return 'cargo';
   return f.airline || f.number || /^[A-Z]{3}\d/.test(f.callsign || '') ? 'line' : 'private';
 }
 
@@ -292,6 +324,7 @@ export function enrich(flights, home, opt = {}) {
       const o = offsetKm(home, f);
       const e = { ...f, km: Math.round(d * 10) / 10, x: o.x, y: o.y, shape: silhouette(f), special: special(f, opt.codes) };
       e.approach = approach(e, opt.approach);
+      e.cargo = isCargo(e, opt.cargo);
       return e;
     })
     .filter((f) => !opt.radius || f.km <= opt.radius * 1.5)

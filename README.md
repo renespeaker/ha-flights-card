@@ -87,7 +87,7 @@ cards:
 | `radius_km` | Radius des Radars und der Liste | `15` |
 | `radar_fit` | `width`: Radar über die ganze Breite (oben/unten angeschnitten, Flugzeuge dahinter als Pfeil am Rand); `circle`: ganzer Kreis | `width` |
 | `markers` | `arrows`: schlichte Marker (Pfeilspitze = Jet, Dreieck = Propeller, Punkt = Kleinflieger/Segler, X = Hubschrauber (Rotor), Spitze zeigt den Kurs); `triangles`: wie `arrows`, Jets als einfache Dreiecke; `silhouettes`: Flugzeug-Umrisse | `arrows` |
-| `hide` | Gruppen, die beim ersten Start ausgeblendet sind: `line`, `private`, `police`, `rescue`, `military` (danach merkt sich die Karte die Chips) | – |
+| `hide` | Gruppen, die beim ersten Start ausgeblendet sind: `line`, `cargo`, `drone`, `private`, `police`, `rescue`, `military` (danach merkt sich die Karte die Chips) | – |
 | `approach` | „Kommt auf uns zu“: `minutes` (5), `distance_km` (2), `altitude_m` (3000) | – |
 | `latitude`, `longitude` | Mitte des Radars | Standort aus Home Assistant |
 | `airfields` | Flugplätze: `name`, `icao`, `iata`, `latitude`, `longitude`, `runways`, `watch`, `radius_km` (Platzrunde, Standard 4), `ceiling_m` (Höhe der Platzrunde, Standard 900) | – |
@@ -109,9 +109,9 @@ NODE_PATH=$(npm root -g) node test/preview.mjs   # Vorschaubilder mit Beispielda
 
 ## Farben und Chips
 
-Über dem Radar sitzen Chips für **Linie, Privat, Polizei, Rettung und Militär** mit der Anzahl im Umkreis; ein Tipp blendet die Gruppe in Radar und Liste aus und wieder ein. Notfälle (Squawk 7700/7600/7500) bleiben immer sichtbar.
+Über dem Radar sitzen Chips für **Linie, Cargo, Drohne, Privat, Polizei, Rettung und Militär** mit der Anzahl im Umkreis; ein Tipp blendet die Gruppe in Radar und Liste aus und wieder ein. Notfälle (Squawk 7700/7600/7500) bleiben immer sichtbar.
 
-Farben je Art: Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Notfall rot blinkend. Das ausgewählte bzw. nächste Flugzeug bekommt einen gelben Ring statt einer gelben Füllung.
+Farben je Art: Polizei blau, Rettung rot, ADAC gelb, Militär oliv, Cargo braun, Drohne magenta (nur große Drohnen mit Transponder, Hobby-Drohnen senden nichts), Notfall rot blinkend. Cargo erkennt die Karte an den Kürzeln von DHL, UPS, FedEx & Co., am Airline-Namen oder an Frachter-Typen; eigene Kürzel über `cargo_codes`. Das ausgewählte bzw. nächste Flugzeug bekommt einen gelben Ring statt einer gelben Füllung.
 
 ## Über dem Dach
 

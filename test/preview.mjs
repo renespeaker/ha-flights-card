@@ -35,6 +35,7 @@ const FLIGHTS = [
   fl({ e: -18.0, n: 3.0, heading: 80, tk: 6, callsign: 'GAF581', aircraft_registration: '', aircraft_code: 'A400', aircraft_model: 'Airbus A400M', airline_short: 'German Air Force', altitude: 5200, ground_speed: 230, vertical_speed: 0, on_ground: 0 }),
   fl({ e: 14.0, n: -12.0, heading: 200, tk: 3, callsign: 'PIROL21', aircraft_registration: 'D-HVBP', aircraft_code: 'EC35', aircraft_model: 'Airbus H135', aircraft_category: 'Helicopter', airline_short: 'Bundespolizei', altitude: 900, ground_speed: 70, vertical_speed: 0, on_ground: 0 }),
   fl({ e: -6.0, n: 16.0, heading: 170, tk: 3, callsign: 'CHX8', aircraft_registration: 'D-HYAA', aircraft_code: 'EC45', aircraft_model: 'Airbus H145', aircraft_category: 'Helicopter', airline_short: 'ADAC Luftrettung', altitude: 1600, ground_speed: 125, vertical_speed: 0, on_ground: 0 }),
+  fl({ e: -15.5, n: -10.5, heading: 60, tk: 3, callsign: 'HERON1', aircraft_registration: '', aircraft_code: 'HRON', aircraft_model: 'IAI Heron TP', aircraft_category: 'B6', airline_short: '', altitude: 4200, ground_speed: 110, vertical_speed: 0, on_ground: 0 }),
   fl({ e: 22.0, n: 20.0, heading: 250, tk: 6, flight_number: 'LH1012', callsign: 'DLH1012', aircraft_registration: 'D-AIZA', aircraft_code: 'A320', aircraft_model: 'Airbus A320', airline_short: 'Lufthansa', altitude: 14000, ground_speed: 300, vertical_speed: -1500, on_ground: 0, airport_origin_code_iata: 'FRA', airport_destination_code_iata: 'MUS' }),
 ];
 

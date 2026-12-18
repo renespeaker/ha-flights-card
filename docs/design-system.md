@@ -34,5 +34,7 @@ Eigene Töne, damit sie nicht mit den Zustandsfarben oder dem Regen-Blau verwech
 | `--rescue` | #C4162F | #FF5C72 | Rettung (Karminrot; `--bad` bleibt für Notfall/Fehler) |
 | `--adac` | #FFC400 | #FFD43B | ADAC-Luftrettung, immer gefüllt mit dunkler Schrift |
 | `--military` | #5F7A1F | #A8C657 | Militär (Oliv, nicht das Grün von `--good`) |
+| `--cargo` | #8A5A2B | #D29A62 | Fracht (DHL, UPS, Post …), Braun, nicht das Orange für Bewegung |
+| `--drone` | #B0308F | #F07AD6 | Drohne (Magenta, nicht das Violett der Klingel) |
 
 `--accent` (Gelb) markiert in der Flug-Karte das ausgewählte bzw. nächste Flugzeug nur noch als **Ring**, nie als Füllung – so bleibt es von ADAC-Gelb unterscheidbar. Notfall-Squawk nutzt `--bad` und blinkt. „Tief über uns“ und „Kommt auf uns zu“ nutzen `--warn` und lassen den Kopf aufleuchten.
