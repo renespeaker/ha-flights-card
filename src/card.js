@@ -180,6 +180,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .empty{fill:var(--muted);font-size:14px}
 .radar h2{flex:none}
 .chips{display:flex;gap:6px;min-width:0;margin-left:auto}
+.rc{display:flex;align-items:center;gap:6px;min-width:0}.rc .rt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.rc .pill{flex:none}
 .rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
@@ -486,9 +487,9 @@ class HaFlightsCard extends HTMLElement {
     const lg = this._log;
     e.lr.innerHTML = `<b>${list.filter((f) => !f.ground).length}</b> in der Luft${lg ? ` · heute <b>${fmtNum(lg.count)}</b> gesehen${lg.lowest ? ` · tiefster ${esc(fmtAlt(lg.lowest.alt))} (${esc(lg.lowest.label)})` : ''}` : ''}`;
     e.rows.innerHTML = list.length
-      ? `<table class="num"><colgroup><col style="width:110px"><col style="width:180px"><col><col style="width:112px"><col style="width:88px"><col style="width:92px"></colgroup>
+      ? `<table class="num"><colgroup><col style="width:105px"><col style="width:150px"><col><col style="width:112px"><col style="width:88px"><col style="width:92px"></colgroup>
         <tr><th>Flug</th><th>Airline · Typ</th><th>Route</th><th class="r">Höhe</th><th class="r">Tempo</th><th class="r">Entfernung</th></tr>
-        ${list.slice(0, 5).map((f) => `<tr data-key="${esc(f.key)}" class="${focus && f.key === focus.key ? 'sel' : ''}"><td><b>${esc(f.label)}</b></td><td>${esc([f.airline || (f.reg && /^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.code || f.model].filter(Boolean).join(' · '))}</td><td>${esc(routeText(f, this._fieldIndex()) || (f.ground ? 'am Boden' : ''))}${this._pill(f)}</td><td class="r">${f.ground ? 'Boden' : `${esc(fmtAlt(f.altM))} <span class="tr">${trend(f)}</span>`}</td><td class="r">${esc(fmtKmh(f.kmh))}</td><td class="r"><b>${esc(fmtKm(f.km))}</b></td></tr>`).join('')}</table>`
+        ${list.slice(0, 5).map((f) => `<tr data-key="${esc(f.key)}" class="${focus && f.key === focus.key ? 'sel' : ''}"><td><b>${esc(f.label)}</b></td><td>${esc([f.airline || (f.reg && /^D-[EMK0-9]/.test(f.reg) ? 'Privat' : ''), f.code || f.model].filter(Boolean).join(' · '))}</td><td><div class="rc"><span class="rt">${esc(routeText(f, this._fieldIndex()) || (f.ground ? 'am Boden' : ''))}</span>${this._pill(f)}</div></td><td class="r">${f.ground ? 'Boden' : `${esc(fmtAlt(f.altM))} <span class="tr">${trend(f)}</span>`}</td><td class="r">${esc(fmtKmh(f.kmh))}</td><td class="r"><b>${esc(fmtKm(f.km))}</b></td></tr>`).join('')}</table>`
       : `<div class="nolist">Gerade ist im Umkreis von ${fmtNum(radius)} km nichts unterwegs.</div>`;
 
     // Tafel oder Logbuch
@@ -718,8 +719,8 @@ class HaFlightsCard extends HTMLElement {
   /** Ein Hinweis pro Zeile, der wichtigste: tief/anfliegend, Art, kreist, Stammgast. */
   _pill(f) {
     if (f.special && f.special.kind === 'emergency') return `<span class="pill bad">${esc(f.special.text)}</span>`;
-    if (isLow(f, this._config.low)) return '<span class="pill warn">tief über uns</span>';
-    if (f.approach) return '<span class="pill warn">kommt auf uns zu</span>';
+    if (isLow(f, this._config.low)) return '<span class="pill warn">über uns</span>';
+    if (f.approach) return '<span class="pill warn">auf uns zu</span>';
     if (f.special) return `<span class="pill ${KIND_PILL[f.special.kind] || 'warn'}">${esc(f.special.text)}${f.circling ? ' · kreist' : ''}</span>`;
     if (f.circling) return '<span class="pill warn">kreist</span>';
     const r = this._regular(f);
