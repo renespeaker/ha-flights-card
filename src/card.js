@@ -153,7 +153,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .af line{stroke:var(--border);stroke-width:5;stroke-linecap:round}
 .af circle{fill:none;stroke:var(--border);stroke-width:2}
 .af text{fill:var(--muted);font-size:11px;font-weight:600}
-.af{cursor:pointer}.af .hit{fill:transparent}
+.af{cursor:pointer}.af .hit{fill:transparent;stroke:none}
 .af.on line{stroke:var(--accent)}.af.on circle:not(.hit){stroke:var(--accent)}.af.on text{fill:var(--text)}
 .trail{fill:none;stroke:var(--muted);stroke-width:2;stroke-dasharray:2 4;opacity:.7;stroke-linecap:round}
 .trail.sel{stroke:var(--text);opacity:1}
@@ -895,7 +895,7 @@ class HaFlightsCard extends HTMLElement {
       const learnedAny = rows.some((r) => !r.done && learnedOver(this._routes, this._tab, r.code));
       const hint = path && this._rw
         ? `<div class="hint"><b>Bahn ${esc(this._rw.name)}:</b> ${dep ? 'Starts' : 'Landungen'} fliegen ${path.level === 'over' ? 'direkt über uns' : `nah an uns vorbei (${fmtKm(path.lateral)} daneben)`}, etwa ${fmtKm(path.km)} ${dep ? 'nach dem Abheben' : 'vor dem Aufsetzen'}</div>`
-        : this._rw ? `<div class="hint mu">Bahn ${esc(this._rw.name)}: ${dep ? 'Steigflug' : 'Endanflug'} führt nicht über uns${learnedAny ? ' · markiert: kam bisher meist über uns' : ''}</div>` : '';
+        : this._rw ? `<div class="hint mu">Bahn ${esc(this._rw.name)}: ${dep ? 'Steigflug' : 'Endanflug'} geht nicht über uns${learnedAny ? ' · markierte kamen bisher meist über uns' : ''}</div>` : '';
       e.board.innerHTML = rows.length
         ? hint + rows.map((r) => `<div class="dep num${r.done ? ' done' : ''}"><span class="t">${esc(r.time)}</span><span class="f">${esc(r.flight)}</span><span class="d">${esc(r.place)}${mark(r)}</span><span class="pill ${r.tone}">${esc(r.word)}</span><span class="g">${esc(r.gate)}</span></div>`).join('')
         : '<div class="nolist">Keine Flüge in der Tafel. Ist in der Integration ein Flughafen eingetragen („Airport track“)?</div>';
