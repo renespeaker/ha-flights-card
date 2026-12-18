@@ -121,6 +121,7 @@ for (const [file, dark] of shots) {
     ] }))});
     localStorage.setItem('ha-flights-card.album', ${JSON.stringify(JSON.stringify({
       calls: { JOKER: { name: 'Militär', first: t('11:03'), last: t('11:35'), count: 8 }, PIROL: { name: 'Polizei', first: t('17:12'), last: t('17:12'), count: 1 }, CHX: { name: 'Rettung', first: t('09:40') - 86400000 * 3, last: t('19:58'), count: 6 } },
+      fields: { EDXX: { name: 'Musterfeld', first: t('08:15') - 86400000 * 9, last: t('16:20'), count: 23 }, EDXN: { name: 'Nebenwiese', first: t('14:05'), last: t('14:05'), count: 1 } },
       types: { A320: { name: 'Airbus A320', first: t('06:10') - 86400000 * 5, last: t('20:05'), count: 140 }, A400: { name: 'Airbus A400M', first: t('14:22'), last: t('14:22'), count: 1 }, C172: { name: 'Cessna 172', first: t('08:00') - 86400000 * 4, last: t('19:52'), count: 31 } },
       ops: { EWG: { name: 'Eurowings', first: t('06:10') - 86400000 * 5, last: t('20:05'), count: 210 }, UPS: { name: 'UPS', first: t('02:30') - 86400000, last: t('19:40'), count: 12 } },
     }))});

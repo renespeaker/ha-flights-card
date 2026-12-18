@@ -90,7 +90,7 @@ cards:
 | `hide` | Gruppen, die beim ersten Start ausgeblendet sind: `line`, `cargo`, `drone`, `private`, `police`, `rescue`, `military` (danach merkt sich die Karte die Chips) | – |
 | `approach` | „Kommt auf uns zu“: `minutes` (5), `distance_km` (2), `altitude_m` (3000) | – |
 | `latitude`, `longitude` | Mitte des Radars | Standort aus Home Assistant |
-| `airfields` | Flugplätze: `name`, `icao`, `iata`, `latitude`, `longitude`, `runways`, `watch`, `radius_km` (Platzrunde, Standard 4), `ceiling_m` (Höhe der Platzrunde, Standard 900) | – |
+| `airfields` | Flugplätze: `name`, `icao`, `iata`, `latitude`, `longitude`, `runways`, `watch`, `radius_km` (Platzrunde, Standard 4), `ceiling_m` (Höhe der Platzrunde, Standard 900), `radar: false` (nur im Hintergrund mitzählen) | – |
 | `airport` | Flughafen für Tafel und Tageswerte, siehe Beispiel | – |
 | `known_aircraft` | Eigene Liste bekannter Maschinen, z. B. `[{ reg: D-MABC, name: Vereinsflieger }]`. Sie bekommen in Liste und Flugplatzfeld ihren Namen | – |
 | `low` | Wann „Tief über uns“ gilt: `distance_km` (2), `altitude_m` (900) | – |
@@ -136,7 +136,9 @@ Einstellbar über `route_forecast: { max_km: 25, over_km: 1.5, near_km: 3 }`.
 
 ## Sammelalbum
 
-Im Tab „Album“ sammelt die Karte alles, was sie je im Umkreis gesehen hat: Flugzeugtypen, Airlines und besondere Rufzeichen (JOKER, PIROL, CHRISTOPH …), jeweils mit Datum des ersten Funds und Anzahl. Neue Funde stehen ein paar Minuten lang im Kopf („Neu im Album: A400M“).
+Im Tab „Album“ sammelt die Karte alles, was sie je im Umkreis gesehen hat: Flugzeugtypen, Airlines, besondere Rufzeichen (JOKER, PIROL, CHRISTOPH …) und Besuche von deinen eingetragenen Flugplätzen (Start oder Ziel dort), jeweils mit Datum des ersten Funds und Anzahl.
+
+Flugplätze, die nur im Hintergrund mitzählen sollen, bekommen `radar: false`: Sie erscheinen nicht im Radar, Flüge von dort heißen aber in Liste und Route beim Namen und landen im Album („Neu im Album: Besuch aus Musterfeld“). Neue Funde stehen ein paar Minuten lang im Kopf („Neu im Album: A400M“).
 
 Gespeichert wird das Album in Home Assistant bei deinem Benutzer (`frontend/set_user_data`, Datei `.storage/frontend.user_data_…`). Es übersteht damit Browser-Resets, ist auf allen Geräten mit demselben Benutzer gleich und steckt in jedem normalen Home-Assistant-Backup. Mit `album_storage: browser` bleibt es nur im Browser.
 

@@ -459,6 +459,7 @@ function airfields(list) {
       lon: num(a.longitude ?? a.lon),
       runways: (a.runways || []).map((r) => num(r)).filter((r) => r !== null),
       watch: !!a.watch,
+      radar: a.radar !== false,
       radius: num(a.radius_km) ?? 4,
       ceiling: num(a.ceiling_m) ?? 900,
     }))
@@ -603,7 +604,7 @@ function overLog(state, flights, now, opt = {}) {
  * damit die Karte ihn getrennt ablegt.
  * Gibt { state, added: [{ group, key, name }], closed: { month, log } | null } zurück.
  */
-function album(state, flights, now, maxLog = 50000) {
+function album(state, flights, now, maxLog = 50000, fields = []) {
   const month = monthKey(now);
   const day = dayKey(now);
   const t = now.getTime();
@@ -611,6 +612,7 @@ function album(state, flights, now, maxLog = 50000) {
     types: { ...((state && state.types) || {}) },
     ops: { ...((state && state.ops) || {}) },
     calls: { ...((state && state.calls) || {}) },
+    fields: { ...((state && state.fields) || {}) },
     seen: state && state.seen && state.seen.day === day ? { day, keys: { ...state.seen.keys } } : { day, keys: {} },
     month,
     log: state && state.month === month ? [...(state.log || [])] : [],
@@ -636,6 +638,10 @@ function album(state, flights, now, maxLog = 50000) {
       const fam = cs.replace(/\d+[A-Z]?$/, '') || f.op;
       put('calls', fam, f.special.text);
     } else if (f.op && f.airline) put('ops', f.op.toUpperCase(), f.airline);
+    // Besuch von einem der eingetragenen Flugplätze (Start oder Ziel dort)
+    for (const fd of fields) {
+      if (fd.icao && (f.from.icao === fd.icao || f.to.icao === fd.icao)) put('fields', fd.icao, fd.name);
+    }
     fresh.push([Math.round(t / 1000), f.reg || f.label || '', f.code || '', f.special && f.special.kind !== 'emergency' ? cs.replace(/\d+[A-Z]?$/, '') : f.op || '']);
   }
   s.log = [...fresh.reverse(), ...s.log].slice(0, maxLog);
@@ -658,7 +664,7 @@ function mergeAlbum(a, b) {
     .sort((x, y) => y[0] - x[0])
     .slice(0, Math.max((a.log || []).length, (b.log || []).length, 2000));
   const out = { seen: a.seen, month: a.month || b.month, log: a.month && b.month && a.month !== b.month ? a.log || [] : log };
-  for (const g of ['types', 'ops', 'calls']) {
+  for (const g of ['types', 'ops', 'calls', 'fields']) {
     out[g] = { ...(b[g] || {}) };
     for (const [k, e] of Object.entries(a[g] || {})) {
       const o = out[g][k];
@@ -825,7 +831,7 @@ const clock = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMin
 const fmtNum = de;
 
 
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const DESIGN_W = 1280;
 const DESIGN_H = 1024;
 const LOG_KEY = 'ha-flights-card.log';
@@ -992,7 +998,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .ovr .t{width:44px;font-weight:700}
 .ovr .d{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ovr .a{width:64px;text-align:right;color:var(--muted);white-space:nowrap}.ovr .a.w{width:auto}
-.alst{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:4px}.alst div{background:var(--inner);border-radius:10px;padding:6px 10px}.alst b{font-size:18px;font-weight:800;display:block}.alst small{font-size:11.5px;color:var(--muted)}
+.alst{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:4px}.alst div{background:var(--inner);border-radius:10px;padding:6px 10px}.alst b{font-size:18px;font-weight:800;display:block}.alst small{font-size:11.5px;color:var(--muted)}
 .rinfo{fill:var(--muted);font-size:11.5px}
 .chip{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--inner);color:var(--text);white-space:nowrap}
 .chip i{width:8px;height:8px;border-radius:50%;background:var(--text)}
@@ -1294,7 +1300,7 @@ class HaFlightsCard extends HTMLElement {
       this._save(FIELD_KEY, this._flog);
       this._save(REG_KEY, this._regs);
       this._over = overLog(this._over, flights, now, c.over_log);
-      const al = album(this._album, flights.filter((f) => f.km <= radius), now);
+      const al = album(this._album, flights.filter((f) => f.km <= radius), now, undefined, this._fields);
       this._album = al.state;
       if (al.closed) this._saveMonth(al.closed.month, al.closed.log);
       this._save(ALBUM_KEY, this._album);
@@ -1323,7 +1329,7 @@ class HaFlightsCard extends HTMLElement {
     e.head.dataset.kind = ov.level === 'special' && ov.focus && ov.focus.special ? ov.focus.special.kind : '';
     e.ttl.textContent = ov.title;
     const fresh = this._albumNew && Date.now() - this._albumNew.t < 600000 ? this._albumNew.items : null;
-    e.sub.textContent = ov.level === 'normal' && fresh ? `Neu im Album: ${fresh.map((x) => (x.group === 'calls' ? `${x.key} (${x.name})` : x.name || x.key)).join(', ')} · ${ov.sub}` : ov.sub;
+    e.sub.textContent = ov.level === 'normal' && fresh ? `Neu im Album: ${fresh.map((x) => (x.group === 'calls' ? `${x.key} (${x.name})` : x.group === 'fields' ? `Besuch aus ${x.name}` : x.name || x.key)).join(', ')} · ${ov.sub}` : ov.sub;
     this._renderStats(flights, now);
 
     // Radar
@@ -1468,6 +1474,7 @@ class HaFlightsCard extends HTMLElement {
     // Flugplätze mit Bahnen; Name unten, oben, rechts oder links – wo Platz ist
     let afOut = '';
     for (const f of this._fields) {
+      if (!f.radar) continue;
       const [x, y] = pt(f);
       if (!inView(x, y)) continue;
       const rws = [...new Set(f.runways.map((r) => r % 180))];
@@ -1674,7 +1681,7 @@ class HaFlightsCard extends HTMLElement {
   /** Sammelalbum: Zahlen, neueste Funde, seltene Gäste. */
   _albumView(now) {
     const al = this._album || {};
-    const groups = [['calls', 'Sonder-Rufzeichen'], ['types', 'Typen'], ['ops', 'Airlines']];
+    const groups = [['calls', 'Rufzeichen'], ['types', 'Typen'], ['ops', 'Airlines'], ['fields', 'Flugplätze']];
     const all = groups.flatMap(([g, gname]) => Object.entries(al[g] || {}).map(([k, x]) => ({ g, gname, k, ...x })));
     if (!all.length) return '<div class="nolist">Das Album ist noch leer. Jeder neue Typ, jede Airline und jedes besondere Rufzeichen im Umkreis kommt hier hinein.</div>';
     const today = dayKey(now);
