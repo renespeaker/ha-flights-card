@@ -642,6 +642,16 @@ const SHAPES = {
   glider: 'M0-8c.8 0 1.2.8 1.2 1.6v1.6H15v1.6H1.2V8l3 .8v1.6L0 9.6l-4.2.8V8.8l3-.8V-3.2H-15v-1.6h13.8v-1.6C-1.2-7.2-.8-8 0-8z',
   heli: 'M0-6a3 3 0 0 1 3 3v4l-1.2 2V12h1.8v1.6h-7.2V12h1.8V3L-3 1v-4a3 3 0 0 1 3-3zM-11-11l22 22M11-11l-22 22',
 };
+// Schlichte Marker statt Silhouetten (markers: shapes): Dreieck = Flugzeug, Punkt = Kleinflieger/Segler, X = Hubschrauber (Rotor)
+const MARKER = {
+  jet: '<path class="body" d="M0 -9L6.5 7L0 4L-6.5 7Z"/>',
+  prop: '<path class="body" d="M0 -8L5.5 6L0 3.5L-5.5 6Z"/>',
+  light: '<circle class="body" r="4.6"/><path class="body" d="M-1.6 -4.2L0 -9L1.6 -4.2Z"/>',
+  glider: '<circle class="body" r="4.2"/><path class="body" d="M-1.6 -3.8L0 -8.5L1.6 -3.8Z"/>',
+  heli: '<rect class="body" x="-8.5" y="-1.7" width="17" height="3.4" rx="1.7" transform="rotate(45)"/><rect class="body" x="-8.5" y="-1.7" width="17" height="3.4" rx="1.7" transform="rotate(-45)"/><circle class="body" r="3.4"/>',
+};
+// markers: triangles – schlichte Dreiecke ohne Kerbe
+const MARKER_TRI = { ...MARKER, jet: '<path class="body" d="M0 -9L6 7H-6Z"/>', prop: '<path class="body" d="M0 -7.5L5 6H-5Z"/>' };
 const SIZE = { jet: 1.05, prop: 1, light: 0.85, glider: 0.9, heli: 0.95 };
 const shapeSvg = (shape, cls) =>
   shape === 'heli'
@@ -716,7 +726,7 @@ button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:tra
 .rl{fill:var(--muted);font-size:11px}
 .axis{stroke:var(--line);stroke-width:1;stroke-dasharray:3 5}
 .cp{fill:var(--muted);font-size:11px;font-weight:700}
-.home{fill:var(--text)}
+.home{fill:var(--muted)}
 .af line{stroke:var(--border);stroke-width:5;stroke-linecap:round}
 .af circle{fill:none;stroke:var(--border);stroke-width:2}
 .af text{fill:var(--muted);font-size:11px;font-weight:600}
@@ -1141,6 +1151,7 @@ class HaFlightsCard extends HTMLElement {
     const take = (b) => (boxes.push(b), b);
     const textW = (s, px) => String(s).length * px;
 
+    const isSel = (f) => !!(focus && f.key === focus.key);
     let out = `<defs><clipPath id="rclip"><rect x="0" y="0" width="${W}" height="${H}"/></clipPath></defs><g clip-path="url(#rclip)">`;
     out += `<line class="axis" x1="${cx}" y1="${M}" x2="${cx}" y2="${H - M}"/><line class="axis" x1="${cx - R}" y1="${cy}" x2="${cx + R}" y2="${cy}"/>`;
     out += ringKm.map((km, i) => `<circle class="ring" cx="${cx}" cy="${cy}" r="${(R * (i + 1)) / 3}"/>`).join('');
@@ -1153,10 +1164,21 @@ class HaFlightsCard extends HTMLElement {
     }).join('');
     out += `<text class="cp" x="${cx + 8}" y="${M + 12}">N</text><text class="cp" x="${cx + 8}" y="${H - M - 2}">S</text><text class="cp" x="${Math.min(cx + R + 6, W - M - 10)}" y="${cy + 16}">O</text><text class="cp" x="${Math.max(cx - R - 14, M + 2)}" y="${cy + 16}">W</text>`;
     // Zuhause und Flugzeug-Symbole zuerst als belegt merken, damit keine Schrift darüber liegt
-    take({ x: cx - 13, y: cy - 12, w: 26, h: 24 });
-    const shown = flights.filter((f) => f.km <= radius * 1.02).slice(0, 25);
+    take({ x: cx - 4, y: cy - 4, w: 8, h: 8 });
+    // Flugzeuge am Boden eines Platzes nicht einzeln zeichnen, sondern als Zahl am Platz (das ausgewählte bleibt sichtbar)
+    const parked = new Map();
+    const nearField = (f) => this._fields.find((fd) => distKm(fd, f) <= 3);
+    const shown = flights.filter((f) => {
+      if (f.km > radius * 1.02) return false;
+      if (!f.ground || isSel(f)) return true;
+      const fd = nearField(f);
+      if (!fd) return true;
+      parked.set(fd.name, (parked.get(fd.name) || 0) + 1);
+      return false;
+    }).slice(0, 25);
     const pos = new Map(shown.map((f) => [f.key, pt(f)]));
-    for (const [x, y] of pos.values()) if (inView(x, y)) take({ x: x - 9, y: y - 9, w: 18, h: 18 });
+    const ms = this._config.markers === 'silhouettes' ? 9 : 7;
+    for (const [x, y] of pos.values()) if (inView(x, y)) take({ x: x - ms, y: y - ms, w: 2 * ms, h: 2 * ms });
     // Flugplätze mit Bahnen; Name unten, oben, rechts oder links – wo Platz ist
     let afOut = '';
     for (const f of this._fields) {
@@ -1173,7 +1195,9 @@ class HaFlightsCard extends HTMLElement {
           }).join('')
         : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"/>`;
       take({ x: x - 14, y: y - 14, w: 28 + (rws.length > 1 ? 6 : 0), h: 28 });
-      const w = textW(f.name, 6.6);
+      const n = parked.get(f.name);
+      const name = n ? `${f.name} · ${n} am Boden` : f.name;
+      const w = textW(name, 6.6);
       const spots = [
         [x - w / 2, y + 16, 'middle', x, y + 26],
         [x - w / 2, y - 29, 'middle', x, y - 19],
@@ -1185,16 +1209,15 @@ class HaFlightsCard extends HTMLElement {
         const b = { x: bx, y: by, w, h: 13 };
         if (!hits(b)) {
           take(b);
-          lab = `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${a}">${esc(f.name)}</text>`;
+          lab = `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" text-anchor="${a}">${esc(name)}</text>`;
           break;
         }
       }
       afOut += `<g class="af">${lines}${lab}</g>`;
     }
     out += afOut;
-    out += `<path class="home" d="M${cx} ${cy - 10}l11 10h-4v10h-14v-10h-4z"/>`;
+    out += `<circle class="home" cx="${cx}" cy="${cy}" r="2.5"/>`;
 
-    const isSel = (f) => focus && f.key === focus.key;
     const cat = (f) => {
       if (f.special) return { emergency: 'em', police: 'pol', rescue: 'res', adac: 'adac', military: 'mil' }[f.special.kind] || 'sp';
       return isLow(f, this._config.low) || f.approach ? 'sp' : '';
@@ -1226,7 +1249,7 @@ class HaFlightsCard extends HTMLElement {
       const sub = `${edge ? `${fmtKm(f.km)} ${compass(bearing(home, f))} · ` : ''}${f.ground ? 'am Boden' : `${fmtAlt(f.altM)}${trend(f) !== '–' ? ` ${trend(f)}` : ''}${dest ? ` · ${dest}` : ''}`}`;
       const w = Math.max(textW(f.label, 7.8), textW(sub, 6.5));
       const h = 30;
-      const g = isSel(f) ? 19 : 13;
+      const g = isSel(f) ? 19 : this._config.markers === 'silhouettes' ? 13 : 10;
       const spots = [
         [x + g, y - 18, 'start'],
         [x - g - w, y - 18, 'end'],
@@ -1253,8 +1276,11 @@ class HaFlightsCard extends HTMLElement {
       const cls = `ac ${c}${sel ? ' sel' : ''}${f.ground ? ' gnd' : ''}`;
       let body;
       if (inView(x, y)) {
-        const s = (SIZE[f.shape] || 1) * (sel ? 0.85 : 0.7) * (f.shape === 'heli' ? 1.3 : f.shape === 'light' || f.shape === 'glider' ? 1.15 : 1);
-        body = `${sel ? `<circle class="selring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="15"/>` : ''}<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${Math.round(f.track || 0)}) scale(${s})">${shapeSvg(f.shape, 'body')}</g>`;
+        const simple = this._config.markers !== 'silhouettes';
+        const set = this._config.markers === 'triangles' ? MARKER_TRI : MARKER;
+        const s = simple ? (sel ? 1.25 : 1) : (SIZE[f.shape] || 1) * (sel ? 0.85 : 0.7) * (f.shape === 'heli' ? 1.3 : f.shape === 'light' || f.shape === 'glider' ? 1.15 : 1);
+        const shape = simple ? set[f.shape] || set.jet : shapeSvg(f.shape, 'body');
+        body = `${sel ? `<circle class="selring" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="15"/>` : ''}<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${Math.round(f.track || 0)}) scale(${s})">${shape}</g>`;
       } else {
         const ang = Math.atan2(y - cy, x - cx);
         [x, y] = [Math.min(Math.max(x, M + 10), W - M - 10), Math.min(Math.max(y, M + 10), H - M - 10)];

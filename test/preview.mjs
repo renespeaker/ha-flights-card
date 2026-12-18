@@ -29,6 +29,8 @@ const FLIGHTS = [
   fl({ e: 8.6, n: 10.4, heading: 320, tk: 5, flight_number: 'EW9751', callsign: 'EWG9751', aircraft_registration: 'D-AEWB', aircraft_code: 'A319', aircraft_model: 'Airbus A319', airline_short: 'Eurowings', altitude: 2100, ground_speed: 150, vertical_speed: -700, on_ground: 0, airport_origin_code_iata: 'MUC', airport_destination_code_iata: 'MUS' }),
   fl({ e: 11.2, n: 7.2, heading: 320, tk: 5, flight_number: 'TK1671', callsign: 'THY1671', aircraft_registration: 'TC-LSA', aircraft_code: 'A21N', aircraft_model: 'Airbus A321neo', airline_short: 'Turkish Airlines', altitude: 3400, ground_speed: 170, vertical_speed: -800, on_ground: 0, airport_origin_code_iata: 'IST', airport_destination_code_iata: 'MUS' }),
   fl({ e: 13.5, n: 5.0, heading: 320, tk: 5, flight_number: 'FR1542', callsign: 'RYR1542', aircraft_registration: 'EI-EBA', aircraft_code: 'B738', aircraft_model: 'Boeing 737-800', airline_short: 'Ryanair', altitude: 4300, ground_speed: 190, vertical_speed: -800, on_ground: 0, airport_origin_code_iata: 'BGY', airport_destination_code_iata: 'MUS' }),
+  fl({ e: 8.3, n: 9.2, heading: 50, tk: 0, flight_number: 'EW9752', callsign: 'EWG9752', aircraft_registration: 'D-AEWC', aircraft_code: 'A320', aircraft_model: 'Airbus A320', airline_short: 'Eurowings', altitude: 0, ground_speed: 0, vertical_speed: 0, on_ground: 1 }),
+  fl({ e: 7.9, n: 9.6, heading: 50, tk: 0, flight_number: 'TK1672', callsign: 'THY1672', aircraft_registration: 'TC-LSB', aircraft_code: 'A21N', aircraft_model: 'Airbus A321neo', airline_short: 'Turkish Airlines', altitude: 0, ground_speed: 0, vertical_speed: 0, on_ground: 1 }),
   fl({ e: 7.4, n: 8.3, heading: 140, tk: 0, flight_number: 'PC1021', callsign: 'PGT1021', aircraft_registration: 'TC-NBA', aircraft_code: 'A20N', aircraft_model: 'Airbus A320neo', airline_short: 'Pegasus', altitude: 0, ground_speed: 0, vertical_speed: 0, on_ground: 1, airport_origin_code_iata: 'AYT', airport_destination_code_iata: 'MUS' }),
   fl({ e: -18.0, n: 3.0, heading: 80, tk: 6, callsign: 'GAF581', aircraft_registration: '', aircraft_code: 'A400', aircraft_model: 'Airbus A400M', airline_short: 'German Air Force', altitude: 5200, ground_speed: 230, vertical_speed: 0, on_ground: 0 }),
   fl({ e: 14.0, n: -12.0, heading: 200, tk: 3, callsign: 'PIROL21', aircraft_registration: 'D-HVBP', aircraft_code: 'EC35', aircraft_model: 'Airbus H135', aircraft_category: 'Helicopter', airline_short: 'Bundespolizei', altitude: 900, ground_speed: 70, vertical_speed: 0, on_ground: 0 }),
@@ -95,7 +97,7 @@ const FIELD_LOG = { Musterfeld: { day: '2026-12-18', seen: {}, starts: 14, landi
 ] } };
 const DAY_LOG = { day: '2026-12-18', keys: {}, types: { A320: 30, B738: 12, C172: 6 }, count: 187, lowest: { alt: 350, label: 'D-EMFT', t: t('15:10') } };
 
-const shots = [['docs/vorschau.png', false], ['docs/vorschau-dunkel.png', true]];
+const shots = (process.env.SHOTS ? JSON.parse(process.env.SHOTS) : [['docs/vorschau.png', false], ['docs/vorschau-dunkel.png', true]]);
 const browser = await chromium.launch();
 for (const [file, dark] of shots) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 1024 }, deviceScaleFactor: Number(process.env.DSF || 1), timezoneId: 'Europe/Berlin', locale: 'de-DE' });
@@ -111,7 +113,7 @@ for (const [file, dark] of shots) {
     localStorage.setItem('ha-flights-card.log', ${JSON.stringify(JSON.stringify(DAY_LOG))});
     </script><script>${card}</script><script>
     const el = document.createElement('ha-flights-card');
-    el.setConfig(${JSON.stringify({ ...CONFIG, theme: dark ? 'dark' : 'light' })});
+    el.setConfig(${JSON.stringify({ ...CONFIG, theme: dark ? 'dark' : 'light', ...(process.env.MARKERS ? { markers: process.env.MARKERS } : {}) })});
     document.getElementById('w').appendChild(el);
     el.hass = ${JSON.stringify(makeHass(dark))};
     </script></body></html>`);
